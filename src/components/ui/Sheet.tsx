@@ -31,6 +31,9 @@ export function Sheet({
   const contentRef = React.useRef<HTMLDivElement>(null);
   const overlayRef = React.useRef<HTMLDivElement>(null);
   const bodyRef = React.useRef<HTMLDivElement>(null);
+  const rafRef = React.useRef<number | null>(null);
+  const closeTimerRef = React.useRef<number | null>(null);
+  const springTimerRef = React.useRef<number | null>(null);
 
   const dragStateRef = React.useRef<{
     active: boolean;
@@ -48,60 +51,94 @@ export function Sheet({
     source: "handle",
   });
 
-  const resetTransformsImmediate = React.useCallback(() => {
-    const content = contentRef.current;
-    const overlay = overlayRef.current;
-    if (content) {
-      content.style.animation = "";
-      content.style.transition = "";
-      content.style.transform = "";
-      content.style.paddingBottom = "";
-    }
-    if (overlay) {
-      overlay.style.transition = "";
-      overlay.style.opacity = "";
+  const cancelPendingRaf = React.useCallback(() => {
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
     }
   }, []);
 
-  React.useEffect(() => {
-    if (!open) {
-      dragStateRef.current.active = false;
-      resetTransformsImmediate();
+  const clearTimers = React.useCallback(() => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     }
-  }, [open, resetTransformsImmediate]);
+    if (springTimerRef.current !== null) {
+      window.clearTimeout(springTimerRef.current);
+      springTimerRef.current = null;
+    }
+  }, []);
 
-  const applyDragTransform = (dy: number) => {
+  const resetTransformsForOpen = React.useCallback(() => {
+    cancelPendingRaf();
+    clearTimers();
     const content = contentRef.current;
     const overlay = overlayRef.current;
-    if (!content) return;
-
-    if (dy >= 0) {
-      content.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0)`;
-      content.style.paddingBottom = "";
-      if (overlay) {
-        const fade = Math.max(0.15, 1 - dy / 340);
-        overlay.style.opacity = String(fade);
-      }
-    } else {
-      const stretch = elasticUp(dy, 42);
-      content.style.transform = `translate3d(0, ${stretch.toFixed(1)}px, 0)`;
-      content.style.paddingBottom = `${Math.abs(stretch).toFixed(1)}px`;
-      if (overlay) {
-        overlay.style.opacity = "1";
-      }
+    if (content) {
+      content.removeAttribute("data-dismissed");
+      content.style.visibility = "";
+      content.style.animation = "";
+      content.style.transition = "";
+      content.style.transform = "";
     }
-  };
+    if (overlay) {
+      overlay.removeAttribute("data-dismissed");
+      overlay.style.visibility = "";
+      overlay.style.transition = "";
+      overlay.style.opacity = "";
+    }
+  }, [cancelPendingRaf, clearTimers]);
+
+  React.useEffect(() => {
+    if (open) {
+      dragStateRef.current.active = false;
+      resetTransformsForOpen();
+    }
+  }, [open, resetTransformsForOpen]);
+
+  React.useEffect(() => {
+    return () => {
+      cancelPendingRaf();
+      clearTimers();
+    };
+  }, [cancelPendingRaf, clearTimers]);
+
+  const scheduleDragRender = React.useCallback((dy: number) => {
+    cancelPendingRaf();
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      const content = contentRef.current;
+      const overlay = overlayRef.current;
+      if (!content) return;
+
+      if (dy >= 0) {
+        content.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0)`;
+        if (overlay) {
+          const fade = Math.max(0.12, 1 - dy / 340);
+          overlay.style.opacity = fade.toFixed(3);
+        }
+      } else {
+        const stretch = elasticUp(dy, 42);
+        content.style.transform = `translate3d(0, ${stretch.toFixed(1)}px, 0)`;
+        if (overlay) {
+          overlay.style.opacity = "1";
+        }
+      }
+    });
+  }, [cancelPendingRaf]);
 
   const finishDrag = (cancelled = false) => {
     const state = dragStateRef.current;
     if (!state.active) return;
     state.active = false;
     state.pointerId = null;
+    cancelPendingRaf();
+    clearTimers();
 
     const dy = state.currentY;
     const elapsed = Math.max(1, Date.now() - state.startTime);
     const velocity = dy / elapsed;
-    const shouldClose = !cancelled && (dy > 90 || (dy > 26 && velocity > 0.42));
+    const shouldClose = !cancelled && (dy > 85 || (dy > 24 && velocity > 0.42));
 
     const content = contentRef.current;
     const overlay = overlayRef.current;
@@ -109,33 +146,46 @@ export function Sheet({
 
     if (shouldClose && content) {
       void triggerHaptic("light");
-      content.style.transition = "transform 180ms cubic-bezier(0.4, 0, 1, 1)";
-      content.style.transform = "translate3d(0, 100%, 0)";
+      content.style.animation = "none";
+      content.style.transition = "transform 160ms cubic-bezier(0.32, 0.72, 0, 1)";
+      content.style.transform = "translate3d(0, 105%, 0)";
       if (overlay) {
-        overlay.style.transition = "opacity 180ms ease-out";
+        overlay.style.animation = "none";
+        overlay.style.transition = "opacity 160ms ease-out";
         overlay.style.opacity = "0";
       }
-      window.setTimeout(() => {
+      closeTimerRef.current = window.setTimeout(() => {
+        closeTimerRef.current = null;
+        content.setAttribute("data-dismissed", "true");
+        content.style.visibility = "hidden";
+        if (overlay) {
+          overlay.setAttribute("data-dismissed", "true");
+          overlay.style.visibility = "hidden";
+        }
         onOpenChange(false);
-        resetTransformsImmediate();
-      }, 175);
+      }, 162);
       return;
     }
 
     if (content) {
       content.style.transition =
-        "transform 380ms cubic-bezier(0.22, 1.32, 0.36, 1), padding-bottom 380ms cubic-bezier(0.22, 1.32, 0.36, 1)";
+        "transform 340ms cubic-bezier(0.22, 1.28, 0.36, 1)";
       content.style.transform = "translate3d(0, 0, 0)";
-      content.style.paddingBottom = "";
       if (overlay) {
-        overlay.style.transition = "opacity 220ms ease-out";
+        overlay.style.transition = "opacity 200ms ease-out";
         overlay.style.opacity = "1";
       }
-      window.setTimeout(() => {
-        if (!dragStateRef.current.active) {
-          resetTransformsImmediate();
+      springTimerRef.current = window.setTimeout(() => {
+        springTimerRef.current = null;
+        if (!dragStateRef.current.active && contentRef.current) {
+          contentRef.current.style.transition = "";
+          contentRef.current.style.transform = "";
+          if (overlayRef.current) {
+            overlayRef.current.style.transition = "";
+            overlayRef.current.style.opacity = "";
+          }
         }
-      }, 390);
+      }, 350);
     }
   };
 
@@ -144,10 +194,12 @@ export function Sheet({
     const content = contentRef.current;
     if (!content) return;
 
+    clearTimers();
     e.currentTarget.setPointerCapture(e.pointerId);
     content.style.animation = "none";
     content.style.transition = "none";
     if (overlayRef.current) {
+      overlayRef.current.style.animation = "none";
       overlayRef.current.style.transition = "none";
     }
 
@@ -166,7 +218,7 @@ export function Sheet({
     if (!state.active || state.pointerId !== e.pointerId) return;
     const dy = e.clientY - state.startY;
     state.currentY = dy;
-    applyDragTransform(dy);
+    scheduleDragRender(dy);
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -198,17 +250,22 @@ export function Sheet({
     const dy = e.touches[0].clientY - state.startY;
     if (!state.active) {
       if ((bodyRef.current?.scrollTop ?? 0) <= 0 && dy > 8) {
+        clearTimers();
         state.active = true;
         if (contentRef.current) {
           contentRef.current.style.animation = "none";
           contentRef.current.style.transition = "none";
+        }
+        if (overlayRef.current) {
+          overlayRef.current.style.animation = "none";
+          overlayRef.current.style.transition = "none";
         }
       } else {
         return;
       }
     }
     state.currentY = Math.max(0, dy);
-    applyDragTransform(state.currentY);
+    scheduleDragRender(state.currentY);
   };
 
   const handleBodyTouchEnd = () => {
@@ -222,7 +279,7 @@ export function Sheet({
       <Dialog.Portal>
         <Dialog.Overlay
           ref={overlayRef}
-          className="sheet-overlay fixed inset-0 z-50 bg-black/75 backdrop-blur-xs"
+          className="sheet-overlay fixed inset-0 z-50 bg-black/72"
         />
         <Dialog.Content
           ref={contentRef}
