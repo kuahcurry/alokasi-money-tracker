@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
+import { CelebrationBurst } from "@/components/ui/CelebrationBurst";
+import { ElasticScrollContainer } from "@/components/ui/ElasticScrollContainer";
 import { Icon } from "@/components/ui/Icon";
 import type { Transaction } from "@/db/types";
 import { ActivityView } from "@/features/activity/ActivityView";
@@ -72,6 +74,7 @@ export default function App() {
   );
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [celebrationKey, setCelebrationKey] = useState(0);
   const [locked, setLocked] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<ApkUpdateInfo | null>(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
@@ -323,7 +326,7 @@ export default function App() {
 
   return (
     <div className="relative mx-auto h-dvh w-full max-w-md overflow-hidden bg-canvas text-foreground">
-      <div className="app-scroll-shell">
+      <ElasticScrollContainer className="app-scroll-shell">
         <main className="safe-top-pad px-4 pb-36">
           {availableUpdate?.hasUpdate &&
             !updateBannerDismissed &&
@@ -364,10 +367,13 @@ export default function App() {
               subBuckets={subBuckets}
               wallets={wallets}
               cycleTransactions={cycleTransactions}
+              allTransactions={allTransactions}
+              noSpendDays={noSpendDays}
               dueRecurringRules={visibleDueBills}
               onOpenQuickAdd={openQuickAdd}
               onNavigateTab={navigateTab}
               onNotify={setToast}
+              onCelebrate={() => setCelebrationKey((k) => k + 1)}
             />
           )}
 
@@ -445,7 +451,9 @@ export default function App() {
           )}
         </div>
       </main>
-      </div>
+      </ElasticScrollContainer>
+
+      <CelebrationBurst burstKey={celebrationKey} />
 
       {/* Toast Feedback */}
       {toast && (
@@ -533,7 +541,15 @@ export default function App() {
         merchantRules={merchantRules}
         summary={summary}
         masked={settings.privacyBlur}
-        onSaved={setToast}
+        onSaved={(msg) => {
+          setToast(msg);
+          if (
+            !msg.startsWith("Removed") &&
+            !msg.includes("deleted")
+          ) {
+            setCelebrationKey((k) => k + 1);
+          }
+        }}
       />
     </div>
   );

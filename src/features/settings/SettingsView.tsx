@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import * as Switch from "@radix-ui/react-switch";
 import * as Tabs from "@radix-ui/react-tabs";
+import { AlokasiLogo } from "@/components/ui/AlokasiLogo";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -192,6 +193,7 @@ export function SettingsView({
   const [syncBusy, setSyncBusy] = useState(false);
 
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [widgetGuideOpen, setWidgetGuideOpen] = useState(false);
   const [installedVersion, setInstalledVersion] = useState(APP_VERSION);
   const [updateInfo, setUpdateInfo] = useState<ApkUpdateInfo | null>(
     initialUpdateInfo ?? null
@@ -1250,23 +1252,39 @@ export function SettingsView({
         )}
 
         {Capacitor.isNativePlatform() && (
-          <div className="rounded-2xl border border-border bg-surface-high/60 p-3 text-xs text-muted">
-            <p className="flex items-center gap-1.5 font-semibold text-foreground">
-              <Icon name="widgets" size={15} className="text-primary" />
-              <span>Android Home-Screen Quick-Add Widget</span>
-            </p>
-            <p className="mt-1">
-              Long-press your home screen -&gt; Widgets -&gt; Alokasi (+ Rp) to launch Quick-Add in 1 tap, or long-press the Alokasi app icon.
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={() => setWidgetGuideOpen(true)}
+            className="flex w-full items-center justify-between rounded-2xl border border-border bg-surface-high/60 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-high cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <Icon name="widgets" size={18} className="text-primary" />
+              <div>
+                <p className="text-xs font-semibold text-foreground">
+                  Home-Screen Widget &amp; Shortcuts
+                </p>
+                <p className="text-[11px] text-muted">
+                  Add 1-tap + Rp launcher shortcut
+                </p>
+              </div>
+            </div>
+            <Icon name="chevron_right" size={18} className="text-muted" />
+          </button>
         )}
       </Card>
 
-      {/* Tidy Footer */}
-      <div className="flex items-center justify-between rounded-2xl border border-border/60 bg-surface-low px-4 py-3 text-[11px] text-muted">
-        <span className="font-semibold text-foreground">Alokasi</span>
-        <span>Local-First DB · Zero Server Tracking · Sanitized Cloud Backups</span>
-      </div>
+      {/* Minimalist App Footer */}
+      <footer className="flex flex-col items-center gap-1.5 py-3 text-center">
+        <div className="flex items-center gap-2">
+          <AlokasiLogo size={20} />
+          <span className="text-xs font-semibold text-foreground">
+            Alokasi v{installedVersion}
+          </span>
+        </div>
+        <p className="text-[11px] text-muted">
+          Private · Offline-First · Saved on your device
+        </p>
+      </footer>
 
       {/* Allowance Sheet */}
       <Sheet
@@ -2309,6 +2327,40 @@ export function SettingsView({
           await confirmAction?.run();
         }}
       />
+
+      {/* Home-Screen Widget Guide Sheet */}
+      <Sheet
+        open={widgetGuideOpen}
+        onOpenChange={setWidgetGuideOpen}
+        title="Home-Screen Quick Add"
+        description="Launch Quick Log in 1 tap from your Android home screen"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 rounded-2xl border border-border bg-canvas p-3.5">
+            <span className="rounded-xl bg-primary px-3 py-2 text-xs font-bold text-on-primary">
+              + Rp
+            </span>
+            <div>
+              <p className="text-sm font-semibold text-foreground">Quick Add</p>
+              <p className="text-[11px] text-muted">Tap to log Rp</p>
+            </div>
+          </div>
+
+          <ol className="space-y-2.5 text-xs text-muted">
+            <li className="rounded-2xl border border-border bg-surface-high p-3">
+              <span className="font-semibold text-foreground">1. Home-Screen Widget:</span>{" "}
+              Long-press an empty space on your home screen, open{" "}
+              <strong className="text-foreground">Widgets</strong>, find{" "}
+              <strong className="text-foreground">Alokasi Quick Add</strong>, and drag it onto your screen.
+            </li>
+            <li className="rounded-2xl border border-border bg-surface-high p-3">
+              <span className="font-semibold text-foreground">2. App Icon Shortcut:</span>{" "}
+              Long-press the Alokasi app icon anywhere and tap{" "}
+              <strong className="text-foreground">Quick Add</strong> (or drag it out as a standalone icon).
+            </li>
+          </ol>
+        </div>
+      </Sheet>
     </div>
   );
 }

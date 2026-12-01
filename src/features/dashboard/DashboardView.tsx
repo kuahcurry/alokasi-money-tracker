@@ -7,21 +7,36 @@ import { Icon } from "@/components/ui/Icon";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
-import { logRecurringRuleNow, togglePrivacyBlur } from "@/db/actions";
+import { logRecurringRuleNow, toggleNoSpendDay, togglePrivacyBlur } from "@/db/actions";
 import type {
   AppSettings,
   Bucket,
+  NoSpendDay,
   RecurringRule,
   SubBucket,
   Transaction,
   Wallet,
 } from "@/db/types";
 import type { CycleSummary } from "@/lib/allocator";
+import { computeDisciplineStreaks } from "@/lib/analytics";
 import { formatIDR } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
 import { cn, getTodayISO } from "@/lib/utils";
+
+function getTimeGreeting(lang?: "en" | "id"): string {
+  const hr = new Date().getHours();
+  if (lang === "id") {
+    if (hr < 11) return "Selamat pagi";
+    if (hr < 15) return "Selamat siang";
+    if (hr < 18) return "Selamat sore";
+    return "Selamat malam";
+  }
+  if (hr < 12) return "Good morning";
+  if (hr < 17) return "Good afternoon";
+  return "Good evening";
+}
 
 interface DashboardViewProps {
   settings: AppSettings;
@@ -30,6 +45,8 @@ interface DashboardViewProps {
   subBuckets: SubBucket[];
   wallets: Wallet[];
   cycleTransactions: Transaction[];
+  allTransactions: Transaction[];
+  noSpendDays: NoSpendDay[];
   dueRecurringRules: RecurringRule[];
   onOpenQuickAdd: (opts?: {
     tab?: "expense" | "income" | "transfer";
@@ -41,6 +58,7 @@ interface DashboardViewProps {
     opts?: { planSubTab?: "goals" | "cooldown" | "ious" | "recurring" }
   ) => void;
   onNotify: (msg: string) => void;
+  onCelebrate?: () => void;
 }
 
 export function DashboardView({
@@ -50,13 +68,36 @@ export function DashboardView({
   subBuckets,
   wallets,
   cycleTransactions,
+  allTransactions,
+  noSpendDays,
   dueRecurringRules,
   onOpenQuickAdd,
   onNavigateTab,
   onNotify,
+  onCelebrate,
 }: DashboardViewProps) {
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
   const masked = settings.privacyBlur;
+  const todayISO = getTodayISO();
+
+  const todaySpent = useMemo(
+    () =>
+      cycleTransactions
+        .filter((tx) => tx.type === "expense" && tx.date === todayISO)
+        .reduce((sum, tx) => sum + tx.amount, 0),
+    [cycleTransactions, todayISO]
+  );
+
+  const streaks = useMemo(
+    () =>
+      computeDisciplineStreaks(
+        allTransactions,
+        summary,
+        noSpendDays,
+        new Date()
+      ),
+    [allTransactions, summary, noSpendDays]
+  );
 
   const bucketMap = useMemo(() => new Map(buckets.map((b) => [b.id, b])), [buckets]);
   const subBucketMap = useMemo(
@@ -92,7 +133,7 @@ export function DashboardView({
           <div>
             <h1 className="text-base font-bold tracking-tight text-foreground">Alokasi</h1>
             <p className="text-xs text-muted tabular-nums">
-              {summary.cycle.label} · {summary.cycle.daysRemaining}d left
+              {getTimeGreeting(settings.language)} · {summary.cycle.daysRemaining}d left
             </p>
           </div>
         </div>
@@ -148,6 +189,8 @@ export function DashboardView({
                   summary.cycle.cycleKey,
                   getTodayISO()
                 );
+                void triggerHaptic("success");
+                onCelebrate?.();
                 onNotify(`Logged ${first.name}`);
               }}
             >
@@ -259,6 +302,84 @@ export function DashboardView({
           )}
         </div>
       </Card>
+
+      {/* Daily Pulse Strip: Today Spend · Pace Streak · 1-Tap No-Spend */}
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            void triggerHaptic("light");
+            onNavigateTab("activity");
+          }}
+          className="flex flex-col items-start justify-between rounded-2xl border border-border bg-surface p-3 text-left transition-transform active:scale-[0.98] cursor-pointer"
+        >
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+            Today
+          </span>
+          <span className="mt-1 truncate text-xs font-bold text-foreground tabular-nums">
+            {formatIDR(todaySpent, { compact: true, masked })}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            void triggerHaptic("light");
+            onNavigateTab("plan");
+          }}
+          className="flex flex-col items-start justify-between rounded-2xl border border-border bg-surface p-3 text-left transition-transform active:scale-[0.98] cursor-pointer"
+        >
+          <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+            <Icon
+              name="local_fire_department"
+              size={12}
+              className={
+                streaks.underBudgetStreak > 0 ? "text-warning" : "text-muted"
+              }
+            />
+            <span>Streak</span>
+          </span>
+          <span className="mt-1 text-xs font-bold text-foreground tabular-nums">
+            {streaks.underBudgetStreak}d pace
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={async () => {
+            const marked = await toggleNoSpendDay(todayISO);
+            if (marked) {
+              void triggerHaptic("success");
+              onCelebrate?.();
+              onNotify("Nice! Marked today as a No-Spend Day");
+            } else {
+              void triggerHaptic("light");
+              onNotify("Removed today's No-Spend mark");
+            }
+          }}
+          className={cn(
+            "flex flex-col items-start justify-between rounded-2xl border p-3 text-left transition-all active:scale-[0.97] cursor-pointer",
+            streaks.isTodayNoSpend
+              ? "border-primary/40 bg-primary/15 text-primary"
+              : "border-border bg-surface text-foreground hover:bg-surface-high"
+          )}
+        >
+          <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+            <Icon
+              name={streaks.isTodayNoSpend ? "check_circle" : "spa"}
+              size={12}
+              filled={streaks.isTodayNoSpend}
+              className={streaks.isTodayNoSpend ? "text-primary" : "text-muted"}
+            />
+            <span className={streaks.isTodayNoSpend ? "text-primary" : ""}>
+              No-Spend
+            </span>
+          </span>
+          <span className="mt-1 text-xs font-bold">
+            {streaks.isTodayNoSpend ? "Active" : "Mark Day"}
+          </span>
+        </button>
+      </div>
 
       {/* Stacked Allocation Ratio Bar */}
       <Card tone="low" className="space-y-3 p-4">
