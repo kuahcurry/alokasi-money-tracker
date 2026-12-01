@@ -4,6 +4,11 @@ import * as Switch from "@radix-ui/react-switch";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import {
+  IconPicker,
+  inferIconCategoryFromName,
+} from "@/components/ui/IconPicker";
+import { NumericInput } from "@/components/ui/NumericInput";
 import { Sheet } from "@/components/ui/Sheet";
 import {
   applyCycleRollover,
@@ -27,6 +32,7 @@ import {
   allocateByPercentage,
   autoBalancePercentages,
   computeRolloverOutcome,
+  nominalsToPercentages,
   validatePercentages,
   type CycleSummary,
 } from "@/lib/allocator";
@@ -35,7 +41,6 @@ import {
   ALLOCATION_PRESETS,
   BUCKET_COLOR_LIST,
   BUCKET_COLOR_TOKENS,
-  BUCKET_ICONS,
   SUB_BUCKET_ICONS,
   type BucketColorKey,
 } from "@/lib/tokens";
@@ -85,6 +90,8 @@ export function BucketsView({
   const masked = settings.privacyBlur;
 
   const [draftPcts, setDraftPcts] = useState<Record<string, number>>({});
+  const [splitInputMode, setSplitInputMode] = useState<"percent" | "nominal">("percent");
+  const [nominalDrafts, setNominalDrafts] = useState<Record<string, string>>({});
   const [savingPct, setSavingPct] = useState(false);
 
   const [editingBucket, setEditingBucket] = useState<Bucket | "new" | null>(null);
@@ -94,6 +101,7 @@ export function BucketsView({
   const [bucketRule, setBucketRule] = useState<RolloverRule>("reset");
   const [bucketIsSavings, setBucketIsSavings] = useState(false);
   const [subDrafts, setSubDrafts] = useState<SubDraft[]>([]);
+  const [pickingSubIconIdx, setPickingSubIconIdx] = useState<number | null>(null);
 
   const [fixedSheetOpen, setFixedSheetOpen] = useState(false);
   const [editingFixed, setEditingFixed] = useState<FixedCost | null>(null);
@@ -147,7 +155,53 @@ export function BucketsView({
       activeBuckets.map((b) => ({ id: b.id, percentage: draftPcts[b.id] ?? 0 }))
     );
     setDraftPcts(balanced);
+    if (splitInputMode === "nominal") {
+      const alloc = allocateByPercentage(
+        summary.distributableAllowance,
+        activeBuckets.map((b) => ({ id: b.id, percentage: balanced[b.id] ?? 0 }))
+      );
+      const nextNom: Record<string, string> = {};
+      for (const b of activeBuckets) nextNom[b.id] = String(alloc[b.id] ?? 0);
+      setNominalDrafts(nextNom);
+    }
   };
+
+  const syncNominalsFromPcts = (pcts: Record<string, number>) => {
+    const alloc = allocateByPercentage(
+      summary.distributableAllowance,
+      activeBuckets.map((b) => ({ id: b.id, percentage: pcts[b.id] ?? 0 }))
+    );
+    const nextNom: Record<string, string> = {};
+    for (const b of activeBuckets) nextNom[b.id] = String(alloc[b.id] ?? 0);
+    setNominalDrafts(nextNom);
+  };
+
+  const handleSwitchSplitMode = (mode: "percent" | "nominal") => {
+    if (mode === splitInputMode) return;
+    if (mode === "nominal") {
+      syncNominalsFromPcts(draftPcts);
+    }
+    setSplitInputMode(mode);
+  };
+
+  const handleNominalChange = (bucketId: string, rawVal: string) => {
+    const nextNom = { ...nominalDrafts, [bucketId]: rawVal };
+    setNominalDrafts(nextNom);
+    const items = activeBuckets.map((b) => ({
+      id: b.id,
+      amount: parseIDRInput(nextNom[b.id] ?? ""),
+    }));
+    setDraftPcts(nominalsToPercentages(items, summary.distributableAllowance));
+  };
+
+  const nominalAssignedSum = useMemo(
+    () =>
+      activeBuckets.reduce(
+        (sum, b) => sum + parseIDRInput(nominalDrafts[b.id] ?? ""),
+        0
+      ),
+    [activeBuckets, nominalDrafts]
+  );
 
   const handleApplyPreset = (splits: number[]) => {
     if (activeBuckets.length === 0) return;
@@ -157,6 +211,7 @@ export function BucketsView({
         next[b.id] = splits[idx] ?? 0;
       });
       setDraftPcts(next);
+      if (splitInputMode === "nominal") syncNominalsFromPcts(next);
       return;
     }
     const equal = autoBalancePercentages(
@@ -166,6 +221,7 @@ export function BucketsView({
       }))
     );
     setDraftPcts(equal);
+    if (splitInputMode === "nominal") syncNominalsFromPcts(equal);
   };
 
   const handleSavePercentages = async () => {
@@ -327,22 +383,67 @@ export function BucketsView({
             {!pctValidation.isValid && (
               <span className="text-xs text-muted tabular-nums">
                 {pctValidation.remaining > 0
-                  ? `${pctValidation.remaining}% unallocated`
+                  ? `${pctValidation.remaining}% left`
                   : `${Math.abs(pctValidation.remaining)}% over`}
               </span>
             )}
           </div>
 
-          {!pctValidation.isValid && (
-            <button
-              type="button"
-              onClick={handleAutoBalance}
-              className="rounded-full border border-border bg-surface-high px-3 py-1 text-xs font-medium text-primary hover:bg-surface-highest cursor-pointer"
-            >
-              Auto-balance
-            </button>
-          )}
+          <div className="flex items-center gap-1.5">
+            {!pctValidation.isValid && splitInputMode === "percent" && (
+              <button
+                type="button"
+                onClick={handleAutoBalance}
+                className="rounded-full border border-border bg-surface-high px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-surface-highest cursor-pointer"
+              >
+                Auto-balance
+              </button>
+            )}
+            <div className="inline-flex rounded-full border border-border bg-surface-high p-0.5 text-[11px] font-medium">
+              <button
+                type="button"
+                onClick={() => handleSwitchSplitMode("percent")}
+                className={cn(
+                  "rounded-full px-2.5 py-1 transition-colors cursor-pointer",
+                  splitInputMode === "percent"
+                    ? "bg-primary text-on-primary font-semibold"
+                    : "text-muted hover:text-foreground"
+                )}
+              >
+                By %
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSwitchSplitMode("nominal")}
+                className={cn(
+                  "rounded-full px-2.5 py-1 transition-colors cursor-pointer",
+                  splitInputMode === "nominal"
+                    ? "bg-primary text-on-primary font-semibold"
+                    : "text-muted hover:text-foreground"
+                )}
+              >
+                Nominal
+              </button>
+            </div>
+          </div>
         </div>
+
+        {splitInputMode === "nominal" && (
+          <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs tabular-nums">
+            <span className="text-muted">Nominal converted automatically to %</span>
+            <span
+              className={cn(
+                "font-semibold",
+                nominalAssignedSum === summary.distributableAllowance
+                  ? "text-primary"
+                  : "text-warning"
+              )}
+            >
+              {formatIDR(nominalAssignedSum, { compact: true })} /{" "}
+              {formatIDR(summary.distributableAllowance, { compact: true })}
+            </span>
+          </div>
+        )}
 
         {/* Presets */}
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
@@ -398,46 +499,92 @@ export function BucketsView({
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      step={1}
-                      value={pct}
-                      onChange={(e) =>
-                        setDraftPcts((prev) => ({
-                          ...prev,
-                          [bucket.id]: Math.max(
-                            0,
-                            Math.min(100, Number(e.target.value) || 0)
-                          ),
-                        }))
-                      }
-                      className="w-14 rounded-xl border border-border bg-surface px-2 py-1 text-right text-sm font-bold text-foreground tabular-nums outline-none focus:border-primary"
-                    />
-                    <span className="text-xs font-medium text-muted">%</span>
-                  </div>
+                  {splitInputMode === "nominal" ? (
+                    <div className="flex items-center gap-1.5">
+                      {summary.distributableAllowance -
+                        (nominalAssignedSum -
+                          parseIDRInput(nominalDrafts[bucket.id] ?? "")) >
+                        0 &&
+                        summary.distributableAllowance -
+                          (nominalAssignedSum -
+                            parseIDRInput(nominalDrafts[bucket.id] ?? "")) !==
+                          parseIDRInput(nominalDrafts[bucket.id] ?? "") && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleNominalChange(
+                                bucket.id,
+                                String(
+                                  Math.max(
+                                    0,
+                                    summary.distributableAllowance -
+                                      (nominalAssignedSum -
+                                        parseIDRInput(nominalDrafts[bucket.id] ?? ""))
+                                  )
+                                )
+                              )
+                            }
+                            className="rounded-lg bg-surface px-2 py-1 text-[10px] font-semibold text-primary cursor-pointer"
+                          >
+                            Rest
+                          </button>
+                        )}
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={nominalDrafts[bucket.id] ?? ""}
+                        onChange={(e) =>
+                          handleNominalChange(bucket.id, e.target.value)
+                        }
+                        placeholder="0"
+                        className="w-28 rounded-xl border border-border bg-surface px-2.5 py-1 text-right text-xs font-bold text-foreground tabular-nums outline-none focus:border-primary"
+                      />
+                      <span className="w-11 text-right text-[11px] font-semibold text-primary tabular-nums">
+                        {pct}%
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <NumericInput
+                        min={0}
+                        max={100}
+                        allowDecimal
+                        emptyFallback={0}
+                        value={pct}
+                        onValueChange={(nextVal) =>
+                          setDraftPcts((prev) => ({
+                            ...prev,
+                            [bucket.id]: nextVal,
+                          }))
+                        }
+                        aria-label={`${bucket.name} percentage`}
+                        className="w-16 rounded-xl border border-border bg-surface px-2 py-1 text-right text-sm font-bold text-foreground tabular-nums outline-none focus:border-primary"
+                      />
+                      <span className="text-xs font-medium text-muted">%</span>
+                    </div>
+                  )}
                 </div>
 
-                <Slider.Root
-                  className="relative flex h-5 w-full touch-none select-none items-center"
-                  min={0}
-                  max={100}
-                  step={1}
-                  value={[pct]}
-                  onValueChange={([val]) =>
-                    setDraftPcts((prev) => ({ ...prev, [bucket.id]: val }))
-                  }
-                >
-                  <Slider.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-surface-highest">
-                    <Slider.Range className={cn("absolute h-full rounded-full", token.bgSolid)} />
-                  </Slider.Track>
-                  <Slider.Thumb
-                    aria-label={`${bucket.name} percentage`}
-                    className="block size-4 rounded-full border-2 border-canvas bg-foreground shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-grab"
-                  />
-                </Slider.Root>
+                {splitInputMode === "percent" && (
+                  <Slider.Root
+                    className="relative flex h-5 w-full touch-none select-none items-center"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={[Math.round(pct)]}
+                    onValueChange={([val]) =>
+                      setDraftPcts((prev) => ({ ...prev, [bucket.id]: val }))
+                    }
+                  >
+                    <Slider.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-surface-highest">
+                      <Slider.Range className={cn("absolute h-full rounded-full", token.bgSolid)} />
+                    </Slider.Track>
+                    <Slider.Thumb
+                      aria-label={`${bucket.name} percentage`}
+                      className="block size-4 rounded-full border-2 border-canvas bg-foreground shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-grab"
+                    />
+                  </Slider.Root>
+                )}
               </div>
             );
           })}
@@ -606,25 +753,13 @@ export function BucketsView({
 
           <div className="space-y-2">
             <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-              Icon
+              Icon (Needs · Foods · Wants · Savings &amp; Invest)
             </span>
-            <div className="grid grid-cols-5 gap-2">
-              {BUCKET_ICONS.map((ic) => (
-                <button
-                  key={ic}
-                  type="button"
-                  onClick={() => setBucketIcon(ic)}
-                  className={cn(
-                    "flex h-11 items-center justify-center rounded-2xl border transition-colors cursor-pointer",
-                    bucketIcon === ic
-                      ? "border-primary bg-primary/15 text-primary"
-                      : "border-border bg-surface-high text-muted hover:text-foreground"
-                  )}
-                >
-                  <Icon name={ic} size={20} />
-                </button>
-              ))}
-            </div>
+            <IconPicker
+              value={bucketIcon}
+              onChange={setBucketIcon}
+              defaultCategory={inferIconCategoryFromName(bucketName)}
+            />
           </div>
 
           <div className="space-y-2">
@@ -710,7 +845,14 @@ export function BucketsView({
                 key={sub.id}
                 className="flex items-center gap-2 rounded-2xl border border-border bg-surface-high p-2.5"
               >
-                <Icon name={sub.icon} size={18} className="text-muted ml-1" />
+                <button
+                  type="button"
+                  aria-label="Choose sub-bucket icon"
+                  onClick={() => setPickingSubIconIdx(idx)}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-xl border border-border bg-surface text-primary hover:border-primary cursor-pointer"
+                >
+                  <Icon name={sub.icon} size={18} />
+                </button>
                 <input
                   type="text"
                   value={sub.name}
@@ -723,17 +865,18 @@ export function BucketsView({
                   }}
                   className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none"
                 />
-                <input
-                  type="number"
+                <NumericInput
                   min={0}
                   max={100}
+                  allowDecimal
+                  emptyFallback={0}
                   value={sub.percentage}
-                  onChange={(e) => {
-                    const val = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                  onValueChange={(val) => {
                     setSubDrafts((prev) =>
                       prev.map((s, i) => (i === idx ? { ...s, percentage: val } : s))
                     );
                   }}
+                  aria-label={`${sub.name || "Sub-bucket"} percentage`}
                   className="w-12 rounded-xl border border-border bg-surface px-1.5 py-1 text-right text-xs font-semibold tabular-nums outline-none"
                 />
                 <span className="text-xs text-muted">%</span>
@@ -809,14 +952,13 @@ export function BucketsView({
               <label className="text-xs font-semibold uppercase tracking-wider text-muted">
                 Due Day
               </label>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={31}
+                emptyFallback={1}
                 value={fixedDueDay}
-                onChange={(e) =>
-                  setFixedDueDay(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
-                }
+                onValueChange={setFixedDueDay}
+                aria-label="Fixed cost due day"
                 className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm text-foreground tabular-nums outline-none focus:border-primary"
               />
             </div>
@@ -890,6 +1032,33 @@ export function BucketsView({
             <span>Close Cycle & Apply Rollover</span>
           </Button>
         </div>
+      </Sheet>
+
+      {/* Sub-Bucket Icon Picker Sheet */}
+      <Sheet
+        open={pickingSubIconIdx !== null}
+        onOpenChange={(open) => {
+          if (!open) setPickingSubIconIdx(null);
+        }}
+        title="Choose Sub-Bucket Icon"
+        description="Search or filter across Needs, Foods, Wants & Savings/Investments"
+      >
+        {pickingSubIconIdx !== null && subDrafts[pickingSubIconIdx] && (
+          <IconPicker
+            value={subDrafts[pickingSubIconIdx].icon}
+            defaultCategory={inferIconCategoryFromName(
+              subDrafts[pickingSubIconIdx].name || bucketName
+            )}
+            maxHeightClass="max-h-72"
+            onChange={(ic) => {
+              const targetIdx = pickingSubIconIdx;
+              setSubDrafts((prev) =>
+                prev.map((s, i) => (i === targetIdx ? { ...s, icon: ic } : s))
+              );
+              setPickingSubIconIdx(null);
+            }}
+          />
+        )}
       </Sheet>
     </div>
   );

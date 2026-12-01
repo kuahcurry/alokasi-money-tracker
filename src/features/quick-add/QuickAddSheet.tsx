@@ -3,13 +3,19 @@ import * as Switch from "@radix-ui/react-switch";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import {
+  IconPicker,
+  inferIconCategoryFromName,
+} from "@/components/ui/IconPicker";
 import { Sheet } from "@/components/ui/Sheet";
 import {
+  deleteTemplate,
   deleteTransaction,
   learnMerchantRule,
   previewAutoSplit,
   saveTransaction,
   upsertIOU,
+  upsertTemplate,
 } from "@/db/actions";
 import { DEFAULT_FX_RATES } from "@/db/seed";
 import type {
@@ -134,6 +140,15 @@ export function QuickAddSheet({
   const [toWalletId, setToWalletId] = useState(wallets[1]?.id ?? wallets[0]?.id ?? "");
   const [saving, setSaving] = useState(false);
   const [speechSupported, setSpeechSupported] = useState(false);
+
+  // Quick Suggestions Manager
+  const [tplSheetOpen, setTplSheetOpen] = useState(false);
+  const [tplName, setTplName] = useState("");
+  const [tplAmountRaw, setTplAmountRaw] = useState("");
+  const [tplIcon, setTplIcon] = useState("bolt");
+  const [tplBucketId, setTplBucketId] = useState(activeBuckets[0]?.id ?? "");
+  const [tplWalletId, setTplWalletId] = useState(wallets[0]?.id ?? "");
+  const [showTplIcons, setShowTplIcons] = useState(false);
 
   useEffect(() => {
     isVoiceInputAvailable().then(setSpeechSupported);
@@ -316,6 +331,16 @@ export function QuickAddSheet({
       if (prev === "0") return key;
       return `${prev}${key}`;
     });
+  };
+
+  const openTemplatesManager = () => {
+    setTplName(note.trim());
+    setTplAmountRaw(parsedAmount > 0 ? String(parsedAmount) : "");
+    setTplIcon("bolt");
+    setTplBucketId(bucketId || activeBuckets[0]?.id || "");
+    setTplWalletId(walletId || wallets[0]?.id || "");
+    setShowTplIcons(false);
+    setTplSheetOpen(true);
   };
 
   const applyTemplate = (tpl: QuickTemplate) => {
@@ -713,7 +738,7 @@ export function QuickAddSheet({
           )}
 
           {/* 1-Tap Templates Strip */}
-          {tab === "expense" && !editingTx && templates.length > 0 && (
+          {tab === "expense" && !editingTx && (
             <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
               {templates.map((tpl) => (
                 <button
@@ -729,6 +754,14 @@ export function QuickAddSheet({
                   </span>
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={openTemplatesManager}
+                className="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-primary/45 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
+              >
+                <Icon name="add" size={14} />
+                <span>{templates.length > 0 ? "Edit" : "Add Suggestion"}</span>
+              </button>
             </div>
           )}
 
@@ -1151,39 +1184,99 @@ export function QuickAddSheet({
             </div>
 
             {transferKind === "bucket" ? (
-              <div className="grid grid-cols-2 gap-2.5">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold uppercase text-muted">
-                    From Bucket
-                  </label>
-                  <select
-                    value={bucketId}
-                    onChange={(e) => setBucketId(e.target.value)}
-                    className="w-full rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs font-medium text-foreground outline-none"
-                  >
-                    {activeBuckets.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold uppercase text-muted">
+                      From Bucket
+                    </label>
+                    <select
+                      value={bucketId}
+                      onChange={(e) => {
+                        const nextFrom = e.target.value;
+                        setBucketId(nextFrom);
+                        if (nextFrom === toBucketId) {
+                          const alt = activeBuckets.find((b) => b.id !== nextFrom);
+                          if (alt) setToBucketId(alt.id);
+                        }
+                      }}
+                      className="w-full rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs font-medium text-foreground outline-none"
+                    >
+                      {activeBuckets.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold uppercase text-muted">
+                      To Bucket
+                    </label>
+                    <select
+                      value={toBucketId}
+                      onChange={(e) => {
+                        const nextTo = e.target.value;
+                        setToBucketId(nextTo);
+                        if (nextTo === bucketId) {
+                          const alt = activeBuckets.find((b) => b.id !== nextTo);
+                          if (alt) setBucketId(alt.id);
+                        }
+                      }}
+                      className="w-full rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs font-medium text-foreground outline-none"
+                    >
+                      {activeBuckets.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold uppercase text-muted">
-                    To Bucket
-                  </label>
-                  <select
-                    value={toBucketId}
-                    onChange={(e) => setToBucketId(e.target.value)}
-                    className="w-full rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs font-medium text-foreground outline-none"
-                  >
-                    {activeBuckets.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+
+                {bucketId && toBucketId && bucketId !== toBucketId && (
+                  <div className="space-y-1 rounded-2xl border border-border bg-surface-high p-3 text-xs tabular-nums">
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">
+                        {activeBuckets.find((b) => b.id === bucketId)?.name}
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {formatIDR(bucketRemainingMap.get(bucketId) ?? 0, {
+                          compact: true,
+                          masked,
+                        })}{" "}
+                        -&gt;{" "}
+                        <span className="text-warning">
+                          {formatIDR(
+                            (bucketRemainingMap.get(bucketId) ?? 0) - parsedAmount,
+                            { compact: true, masked }
+                          )}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-muted">
+                        {activeBuckets.find((b) => b.id === toBucketId)?.name}
+                      </span>
+                      <span className="font-medium text-foreground">
+                        {formatIDR(bucketRemainingMap.get(toBucketId) ?? 0, {
+                          compact: true,
+                          masked,
+                        })}{" "}
+                        -&gt;{" "}
+                        <span className="text-primary">
+                          {formatIDR(
+                            (bucketRemainingMap.get(toBucketId) ?? 0) + parsedAmount,
+                            { compact: true, masked }
+                          )}
+                        </span>
+                      </span>
+                    </div>
+                    <p className="pt-0.5 text-[11px] text-muted">
+                      Moves budget limit between envelopes (not counted as spending).
+                    </p>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2.5">
@@ -1350,6 +1443,144 @@ export function QuickAddSheet({
             className="w-full rounded-2xl border border-border object-contain"
           />
         )}
+      </Sheet>
+
+      {/* Quick Suggestions Manager Sheet */}
+      <Sheet
+        open={tplSheetOpen}
+        onOpenChange={setTplSheetOpen}
+        title="Quick Suggestions"
+        description="Manage or remove 1-tap presets shown in Quick Log"
+      >
+        <div className="space-y-4">
+          <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+            {templates.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-border py-4 text-center text-xs text-muted">
+                No quick suggestions yet. Add your own below.
+              </p>
+            ) : (
+              templates.map((t) => (
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Icon name={t.icon} size={18} className="shrink-0 text-primary" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {t.name}
+                      </p>
+                      <p className="text-xs text-muted tabular-nums">
+                        {formatIDR(t.amount)}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={`Delete ${t.name}`}
+                    onClick={async () => {
+                      await deleteTemplate(t.id);
+                      onSaved(`Removed "${t.name}"`);
+                    }}
+                    className="text-muted hover:text-danger cursor-pointer"
+                  >
+                    <Icon name="delete" size={18} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="space-y-2.5 border-t border-border pt-3">
+            <p className="text-xs font-semibold uppercase text-muted">
+              Add Quick Suggestion
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="Choose suggestion icon"
+                onClick={() => setShowTplIcons((v) => !v)}
+                className="flex size-10 shrink-0 items-center justify-center rounded-2xl border border-border bg-surface-high text-primary hover:border-primary cursor-pointer"
+              >
+                <Icon name={tplIcon} size={20} />
+              </button>
+              <input
+                type="text"
+                value={tplName}
+                onChange={(e) => setTplName(e.target.value)}
+                placeholder="Name (e.g., GrabFood, Matcha)"
+                className="min-w-0 flex-1 rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm outline-none focus:border-primary"
+              />
+            </div>
+
+            {showTplIcons && (
+              <IconPicker
+                value={tplIcon}
+                onChange={(ic) => {
+                  setTplIcon(ic);
+                  setShowTplIcons(false);
+                }}
+                defaultCategory={inferIconCategoryFromName(tplName)}
+                maxHeightClass="max-h-40"
+              />
+            )}
+
+            <input
+              type="text"
+              inputMode="numeric"
+              value={tplAmountRaw}
+              onChange={(e) => setTplAmountRaw(e.target.value)}
+              placeholder="Amount (e.g., 25000)"
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm tabular-nums outline-none focus:border-primary"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={tplBucketId}
+                onChange={(e) => setTplBucketId(e.target.value)}
+                className="rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs outline-none"
+              >
+                {activeBuckets.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={tplWalletId}
+                onChange={(e) => setTplWalletId(e.target.value)}
+                className="rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs outline-none"
+              >
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button
+              variant="primary"
+              className="w-full"
+              disabled={!tplName.trim() || parseIDRInput(tplAmountRaw) <= 0}
+              onClick={async () => {
+                const amt = parseIDRInput(tplAmountRaw);
+                if (!tplName.trim() || amt <= 0) return;
+                await upsertTemplate({
+                  name: tplName.trim(),
+                  amount: amt,
+                  bucketId: tplBucketId || activeBuckets[0]?.id || "b_needs",
+                  walletId: tplWalletId || wallets[0]?.id || "w_bank",
+                  icon: tplIcon,
+                  sortOrder: templates.length,
+                });
+                setTplName("");
+                setTplAmountRaw("");
+                onSaved("Quick suggestion added");
+              }}
+            >
+              <span>Save Suggestion</span>
+            </Button>
+          </div>
+        </div>
       </Sheet>
     </>
   );

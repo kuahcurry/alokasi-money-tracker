@@ -1,11 +1,17 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as Switch from "@radix-ui/react-switch";
+import { AlokasiLogo } from "@/components/ui/AlokasiLogo";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import { NumericInput } from "@/components/ui/NumericInput";
 import { completeOnboarding } from "@/db/actions";
 import type { Bucket, CycleType, Wallet } from "@/db/types";
-import { allocateByPercentage, validatePercentages } from "@/lib/allocator";
+import {
+  allocateByPercentage,
+  nominalsToPercentages,
+  validatePercentages,
+} from "@/lib/allocator";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
 import { getCycleWindow } from "@/lib/cycle";
 import { ALLOCATION_PRESETS, BUCKET_COLOR_TOKENS } from "@/lib/tokens";
@@ -41,7 +47,15 @@ export function OnboardingView({
     }
     return initial;
   });
+  const [splitInputMode, setSplitInputMode] = useState<"percent" | "nominal">("percent");
+  const [nominalDrafts, setNominalDrafts] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (wallets.length > 0 && !wallets.some((w) => w.id === selectedWalletId)) {
+      setSelectedWalletId(wallets.find((w) => w.id === "w_bank")?.id ?? wallets[0].id);
+    }
+  }, [wallets, selectedWalletId]);
 
   const allowanceAmount = useMemo(
     () => parseIDRInput(allowanceInput),
@@ -73,7 +87,61 @@ export function OnboardingView({
       next[b.id] = splits[idx] ?? 0;
     });
     setPercentages(next);
+    if (splitInputMode === "nominal") {
+      const allocs = allocateByPercentage(
+        allowanceAmount,
+        buckets.map((b) => ({ id: b.id, percentage: next[b.id] ?? 0 }))
+      );
+      const nextNom: Record<string, string> = {};
+      for (const b of buckets) {
+        nextNom[b.id] = String(allocs[b.id] ?? 0);
+      }
+      setNominalDrafts(nextNom);
+    }
   };
+
+  const handleAllowanceTextChange = (rawText: string) => {
+    setAllowanceInput(rawText);
+    if (splitInputMode === "nominal") {
+      const nextAllowance = parseIDRInput(rawText);
+      const items = buckets.map((b) => ({
+        id: b.id,
+        amount: parseIDRInput(nominalDrafts[b.id] ?? ""),
+      }));
+      setPercentages(nominalsToPercentages(items, nextAllowance));
+    }
+  };
+
+  const switchSplitMode = (mode: "percent" | "nominal") => {
+    if (mode === splitInputMode) return;
+    if (mode === "nominal") {
+      const nextNom: Record<string, string> = {};
+      for (const b of buckets) {
+        nextNom[b.id] = String(previewAllocations[b.id] ?? 0);
+      }
+      setNominalDrafts(nextNom);
+    }
+    setSplitInputMode(mode);
+  };
+
+  const updateBucketNominal = (bucketId: string, rawVal: string) => {
+    const nextDrafts = { ...nominalDrafts, [bucketId]: rawVal };
+    setNominalDrafts(nextDrafts);
+    const items = buckets.map((b) => ({
+      id: b.id,
+      amount: parseIDRInput(nextDrafts[b.id] ?? ""),
+    }));
+    setPercentages(nominalsToPercentages(items, allowanceAmount));
+  };
+
+  const nominalAssignedTotal = useMemo(
+    () =>
+      buckets.reduce(
+        (sum, b) => sum + parseIDRInput(nominalDrafts[b.id] ?? ""),
+        0
+      ),
+    [buckets, nominalDrafts]
+  );
 
   const handleStart = async () => {
     if (allowanceAmount <= 0 || !pctCheck.isValid) return;
@@ -102,7 +170,7 @@ export function OnboardingView({
       <div className="space-y-6 pt-2">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-primary">
-            <Icon name="pie_chart" size={16} filled />
+            <AlokasiLogo size={18} />
             <span>Alokasi</span>
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-balance text-foreground">
@@ -133,7 +201,7 @@ export function OnboardingView({
               type="text"
               inputMode="numeric"
               value={allowanceInput}
-              onChange={(e) => setAllowanceInput(e.target.value)}
+              onChange={(e) => handleAllowanceTextChange(e.target.value)}
               placeholder="3000000"
               className="w-full bg-transparent text-xl font-bold tracking-tight text-foreground outline-none tabular-nums"
             />
@@ -145,7 +213,9 @@ export function OnboardingView({
                 key={preset}
                 type="button"
                 onClick={() =>
-                  setAllowanceInput(new Intl.NumberFormat("id-ID").format(preset))
+                  handleAllowanceTextChange(
+                    new Intl.NumberFormat("id-ID").format(preset)
+                  )
                 }
                 className={cn(
                   "rounded-full border px-3 py-1.5 text-xs font-medium tabular-nums transition-colors duration-150 cursor-pointer",
@@ -271,14 +341,13 @@ export function OnboardingView({
                 <p className="text-sm font-medium text-foreground">Payday Date</p>
                 <p className="text-xs text-muted">Day of month your allowance resets</p>
               </div>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={31}
+                emptyFallback={1}
                 value={paydayDay}
-                onChange={(e) =>
-                  setPaydayDay(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
-                }
+                onValueChange={setPaydayDay}
+                aria-label="Payday Date"
                 className="w-16 rounded-xl border border-border bg-surface px-2 py-1.5 text-center text-sm font-semibold text-foreground tabular-nums outline-none focus:border-primary"
               />
             </div>
@@ -286,19 +355,64 @@ export function OnboardingView({
         </Card>
 
         <Card className="space-y-4 p-4">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Percentage Split
+              Allocation Split
             </span>
-            <span
-              className={cn(
-                "text-xs font-semibold tabular-nums",
-                pctCheck.isValid ? "text-primary" : "text-danger"
-              )}
-            >
-              Total {pctCheck.sum}%
-            </span>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex rounded-full border border-border bg-surface-high p-0.5 text-[11px] font-medium">
+                <button
+                  type="button"
+                  onClick={() => switchSplitMode("percent")}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 transition-colors cursor-pointer",
+                    splitInputMode === "percent"
+                      ? "bg-primary text-on-primary font-semibold"
+                      : "text-muted hover:text-foreground"
+                  )}
+                >
+                  By %
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchSplitMode("nominal")}
+                  className={cn(
+                    "rounded-full px-2.5 py-1 transition-colors cursor-pointer",
+                    splitInputMode === "nominal"
+                      ? "bg-primary text-on-primary font-semibold"
+                      : "text-muted hover:text-foreground"
+                  )}
+                >
+                  By Nominal (Rp)
+                </button>
+              </div>
+              <span
+                className={cn(
+                  "text-xs font-semibold tabular-nums",
+                  pctCheck.isValid ? "text-primary" : "text-danger"
+                )}
+              >
+                {pctCheck.sum}%
+              </span>
+            </div>
           </div>
+
+          {splitInputMode === "nominal" && (
+            <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs tabular-nums">
+              <span className="text-muted">Assigned Nominal</span>
+              <span
+                className={cn(
+                  "font-semibold",
+                  nominalAssignedTotal === allowanceAmount
+                    ? "text-primary"
+                    : "text-warning"
+                )}
+              >
+                {formatIDR(nominalAssignedTotal, { compact: true })} /{" "}
+                {formatIDR(allowanceAmount, { compact: true })}
+              </span>
+            </div>
+          )}
 
           <div className="flex flex-wrap gap-2">
             {ALLOCATION_PRESETS.map((preset) => (
@@ -317,6 +431,12 @@ export function OnboardingView({
             {buckets.map((bucket) => {
               const token = BUCKET_COLOR_TOKENS[bucket.color];
               const pct = percentages[bucket.id] ?? 0;
+              const currentNominal = parseIDRInput(nominalDrafts[bucket.id] ?? "");
+              const remainingNominal = Math.max(
+                0,
+                allowanceAmount - (nominalAssignedTotal - currentNominal)
+              );
+
               return (
                 <div
                   key={bucket.id}
@@ -336,30 +456,55 @@ export function OnboardingView({
                         {bucket.name}
                       </p>
                       <p className="text-xs text-muted tabular-nums">
-                        {formatIDR(previewAllocations[bucket.id] ?? 0)}
+                        {splitInputMode === "nominal"
+                          ? `Converted: ${pct}%`
+                          : formatIDR(previewAllocations[bucket.id] ?? 0)}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1">
-                    <input
-                      type="number"
-                      min={0}
-                      max={100}
-                      value={pct}
-                      onChange={(e) =>
-                        setPercentages((prev) => ({
-                          ...prev,
-                          [bucket.id]: Math.max(
-                            0,
-                            Math.min(100, Number(e.target.value) || 0)
-                          ),
-                        }))
-                      }
-                      className="w-14 rounded-xl border border-border bg-surface px-2 py-1 text-right text-sm font-semibold text-foreground tabular-nums outline-none focus:border-primary"
-                    />
-                    <span className="text-xs font-medium text-muted">%</span>
-                  </div>
+                  {splitInputMode === "nominal" ? (
+                    <div className="flex items-center gap-1.5">
+                      {remainingNominal > 0 && remainingNominal !== currentNominal && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateBucketNominal(bucket.id, String(remainingNominal))
+                          }
+                          className="rounded-lg bg-surface px-2 py-1 text-[10px] font-semibold text-primary cursor-pointer"
+                        >
+                          Rest
+                        </button>
+                      )}
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={nominalDrafts[bucket.id] ?? ""}
+                        onChange={(e) => updateBucketNominal(bucket.id, e.target.value)}
+                        placeholder="0"
+                        className="w-28 rounded-xl border border-border bg-surface px-2.5 py-1 text-right text-xs font-semibold text-foreground tabular-nums outline-none focus:border-primary"
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <NumericInput
+                        min={0}
+                        max={100}
+                        allowDecimal
+                        emptyFallback={0}
+                        value={pct}
+                        onValueChange={(nextPct) =>
+                          setPercentages((prev) => ({
+                            ...prev,
+                            [bucket.id]: nextPct,
+                          }))
+                        }
+                        aria-label={`${bucket.name} percentage`}
+                        className="w-16 rounded-xl border border-border bg-surface px-2 py-1 text-right text-sm font-semibold text-foreground tabular-nums outline-none focus:border-primary"
+                      />
+                      <span className="text-xs font-medium text-muted">%</span>
+                    </div>
+                  )}
                 </div>
               );
             })}

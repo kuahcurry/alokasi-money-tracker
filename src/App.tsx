@@ -411,6 +411,7 @@ export default function App() {
               settings={settings}
               activeBuckets={activeBuckets}
               wallets={wallets}
+              walletStats={summary.walletStats}
               templates={templates}
               merchantRules={merchantRules}
               initialUpdateInfo={availableUpdate}

@@ -5,6 +5,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import { NumericInput } from "@/components/ui/NumericInput";
 import { Sheet } from "@/components/ui/Sheet";
 import {
   deleteMerchantRule,
@@ -30,6 +31,7 @@ import type {
   ThemeMode,
   Wallet,
 } from "@/db/types";
+import type { WalletStat } from "@/lib/allocator";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
 import {
   findAlokasiGist,
@@ -69,6 +71,7 @@ interface SettingsViewProps {
   settings: AppSettings;
   activeBuckets: Bucket[];
   wallets: Wallet[];
+  walletStats?: WalletStat[];
   templates: QuickTemplate[];
   merchantRules: MerchantRule[];
   initialUpdateInfo?: ApkUpdateInfo | null;
@@ -97,6 +100,7 @@ export function SettingsView({
   settings,
   activeBuckets,
   wallets,
+  walletStats,
   templates,
   merchantRules,
   initialUpdateInfo,
@@ -126,9 +130,14 @@ export function SettingsView({
   const [reminderBusy, setReminderBusy] = useState(false);
 
   const [walletsSheetOpen, setWalletsSheetOpen] = useState(false);
+  const [editingWalletId, setEditingWalletId] = useState<string | null>(null);
   const [walletName, setWalletName] = useState("");
   const [walletInitialRaw, setWalletInitialRaw] = useState("0");
   const [walletIcon, setWalletIcon] = useState(WALLET_ICONS[0]);
+
+  const walletBalanceMap = new Map(
+    (walletStats ?? []).map((ws) => [ws.wallet.id, ws.balance])
+  );
 
   const [tplSheetOpen, setTplSheetOpen] = useState(false);
   const [tplName, setTplName] = useState("");
@@ -630,16 +639,50 @@ export function SettingsView({
     );
   };
 
-  const handleAddWallet = async () => {
+  const startEditWallet = (wallet: Wallet) => {
+    const currentBal = walletBalanceMap.get(wallet.id) ?? wallet.initialBalance;
+    setEditingWalletId(wallet.id);
+    setWalletName(wallet.name);
+    setWalletInitialRaw(String(currentBal));
+    setWalletIcon(wallet.icon);
+  };
+
+  const resetWalletDraft = () => {
+    setEditingWalletId(null);
+    setWalletName("");
+    setWalletInitialRaw("0");
+    setWalletIcon(WALLET_ICONS[0]);
+  };
+
+  const handleSaveWallet = async () => {
     if (!walletName.trim()) return;
+    const enteredAmount = parseIDRInput(walletInitialRaw);
+
+    if (editingWalletId) {
+      const existing = wallets.find((w) => w.id === editingWalletId);
+      if (!existing) return;
+      const currentBal =
+        walletBalanceMap.get(existing.id) ?? existing.initialBalance;
+      const txDelta = currentBal - existing.initialBalance;
+      await upsertWallet({
+        id: existing.id,
+        name: walletName.trim(),
+        icon: walletIcon,
+        initialBalance: enteredAmount - txDelta,
+        sortOrder: existing.sortOrder,
+      });
+      resetWalletDraft();
+      onNotify("Account balance updated");
+      return;
+    }
+
     await upsertWallet({
       name: walletName.trim(),
       icon: walletIcon,
-      initialBalance: parseIDRInput(walletInitialRaw),
+      initialBalance: enteredAmount,
       sortOrder: wallets.length,
     });
-    setWalletName("");
-    setWalletInitialRaw("0");
+    resetWalletDraft();
     onNotify("Wallet added");
   };
 
@@ -1158,14 +1201,13 @@ export function SettingsView({
           {cycleTypeDraft === "monthly" && (
             <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5">
               <span className="text-sm font-medium text-foreground">Payday Day (1-31)</span>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={31}
+                emptyFallback={1}
                 value={paydayDraft}
-                onChange={(e) =>
-                  setPaydayDraft(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
-                }
+                onValueChange={setPaydayDraft}
+                aria-label="Payday day"
                 className="w-16 rounded-xl border border-border bg-surface px-2 py-1 text-center text-sm font-semibold tabular-nums outline-none"
               />
             </div>
@@ -1267,54 +1309,100 @@ export function SettingsView({
       </Sheet>
 
       {/* Wallets Sheet */}
-      <Sheet open={walletsSheetOpen} onOpenChange={setWalletsSheetOpen} title="Manage Wallets">
+      <Sheet
+        open={walletsSheetOpen}
+        onOpenChange={(open) => {
+          if (!open) resetWalletDraft();
+          setWalletsSheetOpen(open);
+        }}
+        title="Manage Wallets & Accounts"
+      >
         <div className="space-y-4">
           <div className="space-y-2">
-            {wallets.map((w) => (
-              <div
-                key={w.id}
-                className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Icon name={w.icon} size={18} className="text-primary" />
-                  <div>
-                    <p className="text-sm font-medium text-foreground">{w.name}</p>
-                    <p className="text-xs text-muted tabular-nums">
-                      Initial: {formatIDR(w.initialBalance)}
-                    </p>
+            {wallets.map((w) => {
+              const currentBal = walletBalanceMap.get(w.id) ?? w.initialBalance;
+              return (
+                <div
+                  key={w.id}
+                  className={cn(
+                    "flex items-center justify-between rounded-2xl border bg-surface-high px-3.5 py-2.5",
+                    editingWalletId === w.id ? "border-primary" : "border-border"
+                  )}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Icon name={w.icon} size={18} className="shrink-0 text-primary" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {w.name}
+                      </p>
+                      <p className="text-xs text-muted tabular-nums">
+                        Balance: {formatIDR(currentBal)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      aria-label={`Edit ${w.name}`}
+                      onClick={() => startEditWallet(w)}
+                      className="text-muted hover:text-primary cursor-pointer"
+                    >
+                      <Icon name="edit" size={18} />
+                    </button>
+                    {wallets.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label={`Delete ${w.name}`}
+                        onClick={async () => {
+                          if (editingWalletId === w.id) resetWalletDraft();
+                          await deleteWallet(w.id);
+                        }}
+                        className="text-muted hover:text-danger cursor-pointer"
+                      >
+                        <Icon name="delete" size={18} />
+                      </button>
+                    )}
                   </div>
                 </div>
-                {wallets.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label={`Delete ${w.name}`}
-                    onClick={() => deleteWallet(w.id)}
-                    className="text-muted hover:text-danger cursor-pointer"
-                  >
-                    <Icon name="delete" size={18} />
-                  </button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <div className="space-y-2.5 border-t border-border pt-3">
-            <p className="text-xs font-semibold uppercase text-muted">Add Wallet</p>
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase text-muted">
+                {editingWalletId ? "Edit Account" : "Add Wallet"}
+              </p>
+              {editingWalletId && (
+                <button
+                  type="button"
+                  onClick={resetWalletDraft}
+                  className="text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                >
+                  Cancel edit
+                </button>
+              )}
+            </div>
             <input
               type="text"
               value={walletName}
               onChange={(e) => setWalletName(e.target.value)}
               placeholder="e.g., GoPay, BCA, Cash"
-              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm outline-none"
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm outline-none focus:border-primary"
             />
-            <input
-              type="text"
-              inputMode="numeric"
-              value={walletInitialRaw}
-              onChange={(e) => setWalletInitialRaw(e.target.value)}
-              placeholder="Starting balance (IDR)"
-              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm tabular-nums outline-none"
-            />
+            <div className="space-y-1">
+              <label className="text-[11px] text-muted">
+                {editingWalletId ? "Current Balance (IDR)" : "Starting Balance (IDR)"}
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={walletInitialRaw}
+                onChange={(e) => setWalletInitialRaw(e.target.value)}
+                placeholder="Starting balance (IDR)"
+                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm tabular-nums outline-none focus:border-primary"
+              />
+            </div>
             <div className="flex gap-2">
               {WALLET_ICONS.map((ic) => (
                 <button
@@ -1332,8 +1420,8 @@ export function SettingsView({
                 </button>
               ))}
             </div>
-            <Button variant="primary" className="w-full" onClick={handleAddWallet}>
-              <span>Add Wallet</span>
+            <Button variant="primary" className="w-full" onClick={handleSaveWallet}>
+              <span>{editingWalletId ? "Save Changes" : "Add Wallet"}</span>
             </Button>
           </div>
         </div>

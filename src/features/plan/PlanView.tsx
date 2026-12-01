@@ -3,6 +3,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import { NumericInput } from "@/components/ui/NumericInput";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
 import {
@@ -968,14 +969,13 @@ export function PlanView({
           {recFreq === "monthly" && (
             <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2">
               <span className="text-xs text-muted">Due day (1-31)</span>
-              <input
-                type="number"
+              <NumericInput
                 min={1}
                 max={31}
+                emptyFallback={1}
                 value={recDueDay}
-                onChange={(e) =>
-                  setRecDueDay(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
-                }
+                onValueChange={setRecDueDay}
+                aria-label="Recurring bill due day"
                 className="w-14 rounded-xl border border-border bg-surface px-2 py-1 text-center text-xs font-semibold tabular-nums outline-none"
               />
             </div>

@@ -6,6 +6,7 @@ import {
   autoBalancePercentages,
   computeCycleSummary,
   computeRolloverOutcome,
+  nominalsToPercentages,
   validatePercentages,
 } from "../allocator";
 import { getCycleWindow } from "../cycle";
@@ -31,6 +32,32 @@ describe("allocateByPercentage", () => {
       { id: "c", percentage: 20 },
     ]);
     expect(balanced.a + balanced.b + balanced.c).toBe(100);
+  });
+
+  it("converts nominals to exact percentages summing to 100% when matching allowance", () => {
+    const res = nominalsToPercentages(
+      [
+        { id: "foods", amount: 1_500_000 },
+        { id: "needs", amount: 900_000 },
+        { id: "wants", amount: 500_000 },
+        { id: "savings", amount: 300_000 },
+      ],
+      3_200_000
+    );
+    expect(res.foods).toBeCloseTo(46.88, 2);
+    expect(
+      Math.round((res.foods + res.needs + res.wants + res.savings) * 100) / 100
+    ).toBe(100);
+
+    const partial = nominalsToPercentages(
+      [
+        { id: "foods", amount: 1_500_000 },
+        { id: "needs", amount: 500_000 },
+      ],
+      3_200_000
+    );
+    expect(partial.foods).toBe(46.88);
+    expect(partial.needs).toBe(15.63);
   });
 });
 

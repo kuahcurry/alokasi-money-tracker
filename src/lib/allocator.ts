@@ -162,6 +162,58 @@ export function autoBalancePercentages(
   return result;
 }
 
+export function nominalsToPercentages(
+  items: Array<{ id: string; amount: number }>,
+  totalAllowance: number
+): Record<string, number> {
+  const result: Record<string, number> = {};
+  if (items.length === 0) return result;
+  const safeTotal = Math.max(0, Math.round(totalAllowance));
+  if (safeTotal <= 0) {
+    for (const item of items) result[item.id] = 0;
+    return result;
+  }
+
+  const cleaned = items.map((item, idx) => ({
+    id: item.id,
+    idx,
+    amount: Math.max(0, Math.round(item.amount)),
+  }));
+  const sumAmounts = cleaned.reduce((s, item) => s + item.amount, 0);
+
+  if (Math.abs(sumAmounts - safeTotal) <= 1) {
+    const shares = cleaned.map((item) => {
+      const exactBps = (item.amount / safeTotal) * 10000;
+      const floorBps = Math.floor(exactBps);
+      return {
+        id: item.id,
+        idx: item.idx,
+        floorBps,
+        remainder: exactBps - floorBps,
+      };
+    });
+    const bpsSum = shares.reduce((s, x) => s + x.floorBps, 0);
+    let leftover = 10000 - bpsSum;
+    const sorted = [...shares].sort((a, b) => {
+      if (b.remainder !== a.remainder) return b.remainder - a.remainder;
+      return a.idx - b.idx;
+    });
+    for (let i = 0; i < sorted.length && leftover > 0; i++) {
+      sorted[i].floorBps += 1;
+      leftover -= 1;
+    }
+    for (const s of shares) {
+      result[s.id] = s.floorBps / 100;
+    }
+    return result;
+  }
+
+  for (const item of cleaned) {
+    result[item.id] = Math.round((item.amount / safeTotal) * 10000) / 100;
+  }
+  return result;
+}
+
 export function computeCycleSummary(params: {
   settings: AppSettings;
   cycle: CycleWindow;

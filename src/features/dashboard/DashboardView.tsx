@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { Capacitor } from "@capacitor/core";
+import { useMemo, useState } from "react";
 import { TransactionRow } from "@/components/TransactionRow";
+import { AlokasiLogo } from "@/components/ui/AlokasiLogo";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
@@ -18,9 +18,7 @@ import type {
 import type { BucketStat, CycleSummary } from "@/lib/allocator";
 import { formatIDR } from "@/lib/currency";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
-import { checkForApkUpdate, type ApkUpdateInfo } from "@/lib/updater";
 import { cn, getTodayISO } from "@/lib/utils";
-import { APP_VERSION, DEFAULT_UPDATE_REPO } from "@/lib/version";
 
 interface DashboardViewProps {
   settings: AppSettings;
@@ -77,24 +75,7 @@ export function DashboardView({
   onNotify,
 }: DashboardViewProps) {
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
-  const [apkUpdate, setApkUpdate] = useState<ApkUpdateInfo | null>(null);
-  const [updateDismissed, setUpdateDismissed] = useState(false);
   const masked = settings.privacyBlur;
-
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    let active = true;
-    checkForApkUpdate(DEFAULT_UPDATE_REPO, APP_VERSION)
-      .then((info) => {
-        if (active && info.hasUpdate && info.apkUrl) {
-          setApkUpdate(info);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const bucketMap = useMemo(() => new Map(buckets.map((b) => [b.id, b])), [buckets]);
   const subBucketMap = useMemo(
@@ -126,9 +107,7 @@ export function DashboardView({
       {/* Top Bar */}
       <header className="flex items-center justify-between pt-1">
         <div className="flex items-center gap-2.5">
-          <div className="flex size-9 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-            <Icon name="pie_chart" size={20} filled />
-          </div>
+          <AlokasiLogo size={36} />
           <div>
             <h1 className="text-base font-bold tracking-tight text-foreground">Alokasi</h1>
             <p className="text-xs text-muted tabular-nums">
@@ -156,38 +135,6 @@ export function DashboardView({
           </button>
         </div>
       </header>
-
-      {/* APK Update Banner (Native Android only) */}
-      {apkUpdate?.hasUpdate && apkUpdate.apkUrl && !updateDismissed && (
-        <Card className="flex items-center justify-between gap-3 border-primary/35 bg-primary/10 p-3.5">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold text-primary">
-              Update Available · v{apkUpdate.latestVersion}
-            </p>
-            <p className="truncate text-xs text-muted">
-              Installed: v{apkUpdate.currentVersion}
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <a
-              href={apkUpdate.apkUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-9 items-center justify-center rounded-full bg-primary px-3.5 text-xs font-semibold text-on-primary"
-            >
-              Download APK
-            </a>
-            <button
-              type="button"
-              aria-label="Dismiss update"
-              onClick={() => setUpdateDismissed(true)}
-              className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:text-foreground cursor-pointer"
-            >
-              <Icon name="close" size={16} />
-            </button>
-          </div>
-        </Card>
-      )}
 
       {/* Due Recurring Bills Banner */}
       {dueRecurringRules.length > 0 && (
@@ -409,6 +356,21 @@ export function DashboardView({
                         {formatIDR(stat.spent, { compact: true, masked })} spent of{" "}
                         {formatIDR(stat.available, { compact: true, masked })}
                       </p>
+                      {stat.transfersNet !== 0 && (
+                        <p
+                          className={cn(
+                            "mt-0.5 text-[11px] font-medium tabular-nums",
+                            stat.transfersNet > 0 ? "text-primary" : "text-warning"
+                          )}
+                        >
+                          Moved{" "}
+                          {formatIDR(stat.transfersNet, {
+                            compact: true,
+                            signed: true,
+                            masked,
+                          })}
+                        </p>
+                      )}
                     </div>
                   </div>
 
