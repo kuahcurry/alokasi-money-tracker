@@ -8,6 +8,7 @@ import type {
   CycleSnapshot,
   FixedCost,
   IOURecord,
+  MerchantRule,
   NoSpendDay,
   QuickTemplate,
   RecurringRule,
@@ -40,6 +41,7 @@ export interface AlokasiDataState {
   wishlistItems: WishlistItem[];
   ious: IOURecord[];
   noSpendDays: NoSpendDay[];
+  merchantRules: MerchantRule[];
   cycleWindow: CycleWindow | null;
   summary: CycleSummary | null;
 }
@@ -79,6 +81,9 @@ export function useAlokasiData(): AlokasiDataState {
   const ious =
     useLiveQuery(() => db.ious.orderBy("createdAt").reverse().toArray(), []) ?? [];
   const noSpendDays = useLiveQuery(() => db.noSpendDays.toArray(), []) ?? [];
+  const merchantRules =
+    useLiveQuery(() => db.merchantRules.orderBy("updatedAt").reverse().toArray(), []) ??
+    [];
 
   useEffect(() => {
     const mode = settings?.theme ?? "oled";
@@ -168,6 +173,7 @@ export function useAlokasiData(): AlokasiDataState {
     wishlistItems,
     ious,
     noSpendDays,
+    merchantRules,
     cycleWindow,
     summary,
   };

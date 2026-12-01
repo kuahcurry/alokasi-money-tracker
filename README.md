@@ -7,18 +7,18 @@ Mobile-first, offline-first **IDR allowance & money tracker** styled with **Mate
   - Dynamic percentage envelopes (`50/30/20`, `70/20/10`, `60/20/20`, or custom splits locked to 100%) using Largest Remainder integer IDR allocation.
   - Nested sub-buckets, Fixed-First monthly deductions, Month-End Rollover Engine (`Carry Over`, `Auto-Sweep to Savings`, `Reset`), mid-month bucket transfers, custom payday / weekly / biweekly cycles, and Daily Safe-to-Spend.
 - **Module B — Ultra-Fast Mobile Logging & Smart Input:**
-  - 3-Second Quick-Add bottom sheet with custom thumb IDR numpad (`000` + `+`), 1-Tap Templates, Split Receipts, Extra Income auto-split, `#tags`, Multi-Wallet balances, and Recurring Bills.
+  - 3-Second Quick-Add bottom sheet with custom thumb IDR numpad (`000` + `+`), 1-Tap Templates, **Patungan Split-Bill Calculator** (auto-logs your share + creates friend IOUs), **Merchant Auto-Rules** (auto-learns e.g. `"Kopi Kenangan"` -> Bucket + Wallet), Extra Income auto-split, `#tags`, Multi-Wallet balances, and Recurring Bills.
   - Smart NLP & Voice Input (`id-ID` Speech Recognition) + Receipt Photo & OCR (on-device **Tesseract.js** or optional **Gemini Vision** API key).
 - **Module C — Deep Analytics & Insights:**
   - Interactive SVG Spending Breakdown Donut, Daily Spending Calendar Heatmap with No-Spend markers, Burn-Rate Pace bars, 6-Month Spending & Savings Trend chart, Top `#tags`, and Monthly Wrapped Scorecard.
 - **Module D — Discipline, Goals & Guardrails:**
   - Threshold alerts (75% / 90% / 100%+), Savings Goals & Sinking Funds, No-Spend Day & Pace Streaks, Impulse-Buy Cooldown Wishlist, and IOU Tracker.
 - **Module E & F — Offline Storage, Security, FX, Cloud Sync & Delivery:**
-  - 100% offline-first IndexedDB via Dexie.js (v3 schema).
+  - 100% offline-first IndexedDB via Dexie.js (v4 schema).
   - 4/6-digit PIN Lock + WebAuthn Biometric Unlock + auto-lock timeout + 1-Tap Privacy Blur.
   - Travel FX converter (`USD`, `SGD`, `MYR`, `JPY`, `EUR`, `AUD` -> `IDR`) with editable offline rates.
-  - **Private GitHub Gist Sync** (never pauses, `$0` forever, revision history) + Optional Supabase Cloud Sync.
-  - Full JSON Backup/Restore + CSV export, OLED/Light/System themes, PWA + Capacitor Android `.apk` with native haptics & status bar.
+  - **Private GitHub Gist Sync** (never pauses, `$0` forever, revision history, optional background Auto-Sync) + Optional Supabase Cloud Sync.
+  - Full JSON Backup/Restore + CSV export, OLED/Light/System themes, PWA + Capacitor Android `.apk` with **Home-Screen `+ Rp` Quick-Add Widget**, App Shortcuts (`alokasi://add`), native haptics & status bar.
 
 ---
 

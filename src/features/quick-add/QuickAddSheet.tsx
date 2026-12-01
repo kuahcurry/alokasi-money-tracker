@@ -4,12 +4,19 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { Sheet } from "@/components/ui/Sheet";
-import { deleteTransaction, previewAutoSplit, saveTransaction } from "@/db/actions";
+import {
+  deleteTransaction,
+  learnMerchantRule,
+  previewAutoSplit,
+  saveTransaction,
+  upsertIOU,
+} from "@/db/actions";
 import { DEFAULT_FX_RATES } from "@/db/seed";
 import type {
   AppSettings,
   Bucket,
   FXCurrency,
+  MerchantRule,
   QuickTemplate,
   SubBucket,
   Transaction,
@@ -17,11 +24,14 @@ import type {
   Wallet,
 } from "@/db/types";
 import type { CycleSummary } from "@/lib/allocator";
+import { scheduleGistAutoSync } from "@/lib/autoSync";
 import { convertToIDR, formatIDR, parseIDRInput } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
 import { compressReceiptImage } from "@/lib/image";
+import { extractLearnableKeyword, matchMerchantRule } from "@/lib/merchantRules";
 import { parseNaturalExpense } from "@/lib/nlp";
 import { scanReceipt } from "@/lib/ocr";
+import { computePatunganSplit } from "@/lib/patungan";
 import { captureVoiceTranscript, isVoiceInputAvailable } from "@/lib/speech";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
 import { cn, getTodayISO } from "@/lib/utils";
@@ -38,6 +48,7 @@ interface QuickAddSheetProps {
   subBuckets: SubBucket[];
   wallets: Wallet[];
   templates: QuickTemplate[];
+  merchantRules: MerchantRule[];
   summary: CycleSummary;
   masked: boolean;
   onSaved: (msg: string) => void;
@@ -73,6 +84,7 @@ export function QuickAddSheet({
   subBuckets,
   wallets,
   templates,
+  merchantRules,
   summary,
   masked,
   onSaved,
@@ -104,6 +116,18 @@ export function QuickAddSheet({
 
   const [splitMode, setSplitMode] = useState(false);
   const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>({});
+
+  // Patungan (Split-Bill)
+  const [patunganMode, setPatunganMode] = useState(false);
+  const [patunganPeople, setPatunganPeople] = useState(2);
+  const [patunganFriends, setPatunganFriends] = useState("");
+  const [patunganCreateIou, setPatunganCreateIou] = useState(true);
+
+  // Merchant Auto-Categorizer
+  const [manualBucketPicked, setManualBucketPicked] = useState(false);
+  const [matchedRuleBucket, setMatchedRuleBucket] = useState<string | null>(null);
+  const [rememberRule, setRememberRule] = useState(true);
+
   const [autoSplitIncome, setAutoSplitIncome] = useState(true);
   const [transferKind, setTransferKind] = useState<"bucket" | "wallet">("bucket");
   const [toBucketId, setToBucketId] = useState(activeBuckets[1]?.id ?? activeBuckets[0]?.id ?? "");
@@ -130,6 +154,13 @@ export function QuickAddSheet({
     setOcrStatus(null);
     setFxCurrency("IDR");
     setForeignAmountRaw("");
+    setPatunganMode(false);
+    setPatunganPeople(2);
+    setPatunganFriends("");
+    setPatunganCreateIou(true);
+    setManualBucketPicked(false);
+    setMatchedRuleBucket(null);
+    setRememberRule(true);
 
     if (editingTx) {
       setExpr(String(editingTx.amount));
@@ -227,6 +258,38 @@ export function QuickAddSheet({
       Object.values(splitAmounts).reduce((sum, raw) => sum + parseIDRInput(raw), 0),
     [splitAmounts]
   );
+
+  const patunganSplit = useMemo(
+    () => computePatunganSplit(parsedAmount, patunganPeople),
+    [parsedAmount, patunganPeople]
+  );
+
+  const learnableKeyword = useMemo(
+    () => extractLearnableKeyword(note),
+    [note]
+  );
+
+  const handleNoteChange = (nextNote: string) => {
+    setNote(nextNote);
+    if (
+      tab !== "expense" ||
+      editingTx ||
+      splitMode ||
+      manualBucketPicked
+    ) {
+      return;
+    }
+    const matched = matchMerchantRule(nextNote, merchantRules);
+    if (matched) {
+      setBucketId(matched.bucketId);
+      setSubBucketId(matched.subBucketId);
+      if (matched.walletId) setWalletId(matched.walletId);
+      const bName = activeBuckets.find((b) => b.id === matched.bucketId)?.name ?? null;
+      setMatchedRuleBucket(bName);
+    } else {
+      setMatchedRuleBucket(null);
+    }
+  };
 
   const handleKeyPress = (key: (typeof NUMPAD_KEYS)[number] | "+") => {
     void triggerHaptic("light");
@@ -410,13 +473,22 @@ export function QuickAddSheet({
         }
       }
 
+      const isPatunganExpense = type === "expense" && patunganMode && !splitMode;
+      const savedAmount = isPatunganExpense ? patunganSplit.myShare : parsedAmount;
+      if (isPatunganExpense) {
+        const pTag = `[Patungan /${patunganSplit.people}]`;
+        if (!finalNote.includes(pTag)) {
+          finalNote = finalNote ? `${finalNote} ${pTag}` : `Split Bill ${pTag}`;
+        }
+      }
+
       await saveTransaction({
         id: editingTx?.id,
         createdAt: editingTx?.createdAt,
         cycleKey,
         date,
         type,
-        amount: parsedAmount,
+        amount: savedAmount,
         bucketId:
           type === "expense" && !splitMode
             ? bucketId
@@ -435,9 +507,49 @@ export function QuickAddSheet({
         receiptImage,
       });
 
+      if (
+        isPatunganExpense &&
+        patunganCreateIou &&
+        patunganSplit.othersShare > 0
+      ) {
+        const friendLabel =
+          patunganFriends.trim() ||
+          `Split Bill (${patunganSplit.people - 1} friends)`;
+        await upsertIOU({
+          person: friendLabel,
+          amount: patunganSplit.othersShare,
+          direction: "owed_to_me",
+          note: note.trim() || "Patungan",
+          date,
+          status: "open",
+        });
+      }
+
+      if (
+        type === "expense" &&
+        !splitMode &&
+        rememberRule &&
+        note.trim().length >= 3 &&
+        bucketId
+      ) {
+        await learnMerchantRule({
+          note: note.trim(),
+          bucketId,
+          subBucketId,
+          walletId,
+        });
+      }
+
       void triggerHaptic("success");
+      scheduleGistAutoSync();
       onOpenChange(false);
-      onSaved(editingTx ? "Transaction updated" : "Transaction saved");
+      onSaved(
+        isPatunganExpense
+          ? `Logged your ${formatIDR(savedAmount, { compact: true })} share + IOU`
+          : editingTx
+            ? "Transaction updated"
+            : "Transaction saved"
+      );
     } finally {
       setSaving(false);
     }
@@ -446,6 +558,7 @@ export function QuickAddSheet({
   const handleDelete = async () => {
     if (!editingTx) return;
     await deleteTransaction(editingTx.id);
+    scheduleGistAutoSync();
     onOpenChange(false);
     onSaved("Transaction deleted");
   };
@@ -714,24 +827,128 @@ export function QuickAddSheet({
 
           {/* Tab-Specific Selectors */}
           <Tabs.Content value="expense" className="space-y-3 outline-none">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-                {splitMode ? "Split Across Buckets" : "Bucket"}
-              </span>
-              <button
-                type="button"
-                onClick={() => setSplitMode((v) => !v)}
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
-                  splitMode
-                    ? "border-primary bg-primary/15 text-primary"
-                    : "border-border bg-surface-high text-muted"
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  {splitMode ? "Split Across Buckets" : "Bucket"}
+                </span>
+                {matchedRuleBucket && !splitMode && (
+                  <span className="truncate rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                    Auto: {matchedRuleBucket}
+                  </span>
                 )}
-              >
-                <Icon name="call_split" size={14} />
-                <span>{splitMode ? "Split Active" : "Split Receipt"}</span>
-              </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!editingTx && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPatunganMode((v) => {
+                        const next = !v;
+                        if (next) setSplitMode(false);
+                        return next;
+                      });
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
+                      patunganMode
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border bg-surface-high text-muted"
+                    )}
+                  >
+                    <Icon name="group" size={14} />
+                    <span>Patungan</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSplitMode((v) => {
+                      const next = !v;
+                      if (next) setPatunganMode(false);
+                      return next;
+                    });
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
+                    splitMode
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-surface-high text-muted"
+                  )}
+                >
+                  <Icon name="call_split" size={14} />
+                  <span>{splitMode ? "Split Active" : "Split"}</span>
+                </button>
+              </div>
             </div>
+
+            {patunganMode && !splitMode && (
+              <div className="space-y-2.5 rounded-2xl border border-primary/25 bg-primary/8 p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-foreground">
+                    Split Bill (Patungan)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {[2, 3, 4, 5, 6].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setPatunganPeople(n)}
+                        className={cn(
+                          "size-6 rounded-full text-[11px] font-bold tabular-nums cursor-pointer",
+                          patunganPeople === n
+                            ? "bg-primary text-on-primary"
+                            : "bg-surface-high text-muted"
+                        )}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between rounded-xl border border-border bg-surface px-3 py-2 tabular-nums">
+                  <div>
+                    <p className="text-[11px] text-muted">Your share (logged)</p>
+                    <p className="text-sm font-bold text-primary">
+                      {formatIDR(patunganSplit.myShare)}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[11px] text-muted">
+                      Friends owe ({patunganSplit.people - 1}x)
+                    </p>
+                    <p className="text-sm font-semibold text-foreground">
+                      {formatIDR(patunganSplit.othersShare)}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={patunganFriends}
+                    onChange={(e) => setPatunganFriends(e.target.value)}
+                    placeholder="Friend / group name (e.g., Budi, Andi)"
+                    className="min-w-0 flex-1 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPatunganCreateIou((v) => !v)}
+                    className={cn(
+                      "shrink-0 rounded-xl border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer",
+                      patunganCreateIou
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border bg-surface text-muted"
+                    )}
+                  >
+                    {patunganCreateIou ? "+ IOU On" : "IOU Off"}
+                  </button>
+                </div>
+              </div>
+            )}
 
             {!splitMode ? (
               <>
@@ -745,6 +962,8 @@ export function QuickAddSheet({
                         key={b.id}
                         type="button"
                         onClick={() => {
+                          setManualBucketPicked(true);
+                          setMatchedRuleBucket(null);
                           setBucketId(b.id);
                           setSubBucketId(undefined);
                         }}
@@ -1030,8 +1249,8 @@ export function QuickAddSheet({
             <input
               type="text"
               value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Optional note..."
+              onChange={(e) => handleNoteChange(e.target.value)}
+              placeholder="Optional note (e.g., Kopi Kenangan)..."
               className="col-span-2 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
             />
             <input
@@ -1041,6 +1260,27 @@ export function QuickAddSheet({
               className="rounded-2xl border border-border bg-surface-high px-2.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
             />
           </div>
+
+          {tab === "expense" && !splitMode && learnableKeyword && (
+            <div className="flex items-center justify-between px-1 text-[11px]">
+              <span className="truncate text-muted">
+                Rule: &ldquo;{learnableKeyword}&rdquo;
+              </span>
+              <button
+                type="button"
+                onClick={() => setRememberRule((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold cursor-pointer",
+                  rememberRule
+                    ? "border-primary/40 bg-primary/12 text-primary"
+                    : "border-border bg-surface-high text-muted"
+                )}
+              >
+                <Icon name="psychology" size={13} />
+                <span>{rememberRule ? "Remember rule" : "One-off"}</span>
+              </button>
+            </div>
+          )}
 
           {/* Tags */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">

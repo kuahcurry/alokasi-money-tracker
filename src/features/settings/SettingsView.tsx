@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import { Sheet } from "@/components/ui/Sheet";
 import {
+  deleteMerchantRule,
   deleteTemplate,
   deleteWallet,
   depositAllowanceToWallet,
@@ -15,6 +16,7 @@ import {
   importFullBackupJSON,
   resetAllData,
   updateSettings,
+  upsertMerchantRule,
   upsertTemplate,
   upsertWallet,
 } from "@/db/actions";
@@ -23,6 +25,7 @@ import type {
   AppSettings,
   Bucket,
   CycleType,
+  MerchantRule,
   QuickTemplate,
   ThemeMode,
   Wallet,
@@ -60,6 +63,7 @@ interface SettingsViewProps {
   activeBuckets: Bucket[];
   wallets: Wallet[];
   templates: QuickTemplate[];
+  merchantRules: MerchantRule[];
   onBack?: () => void;
   onNotify: (msg: string) => void;
 }
@@ -81,6 +85,7 @@ export function SettingsView({
   activeBuckets,
   wallets,
   templates,
+  merchantRules,
   onBack,
   onNotify,
 }: SettingsViewProps) {
@@ -116,6 +121,11 @@ export function SettingsView({
   const [tplAmountRaw, setTplAmountRaw] = useState("");
   const [tplBucketId, setTplBucketId] = useState(activeBuckets[0]?.id ?? "");
   const [tplWalletId, setTplWalletId] = useState(wallets[0]?.id ?? "");
+
+  const [rulesSheetOpen, setRulesSheetOpen] = useState(false);
+  const [ruleKeywordDraft, setRuleKeywordDraft] = useState("");
+  const [ruleBucketDraft, setRuleBucketDraft] = useState(activeBuckets[0]?.id ?? "");
+  const [ruleWalletDraft, setRuleWalletDraft] = useState(wallets[0]?.id ?? "");
 
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
@@ -702,6 +712,29 @@ export function SettingsView({
         <button
           type="button"
           onClick={() => {
+            setRuleBucketDraft(activeBuckets[0]?.id ?? "");
+            setRuleWalletDraft(wallets[0]?.id ?? "");
+            setRulesSheetOpen(true);
+          }}
+          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <Icon name="auto_awesome" size={20} className="text-primary" />
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                Merchant Auto-Rules
+              </p>
+              <p className="text-xs text-muted">
+                {merchantRules.length} learned keyword rules
+              </p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="text-muted" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
             setDailyReminderDraft(Boolean(settings.dailyReminderEnabled));
             setDailyTimeDraft(settings.dailyReminderTime ?? "20:30");
             setBillReminderDraft(settings.billReminderEnabled ?? true);
@@ -936,6 +969,18 @@ export function SettingsView({
             <Icon name="download" size={16} />
             <span>Download Latest APK (v{updateInfo.latestVersion})</span>
           </a>
+        )}
+
+        {Capacitor.isNativePlatform() && (
+          <div className="rounded-2xl border border-border bg-surface-high/60 p-3 text-xs text-muted">
+            <p className="flex items-center gap-1.5 font-semibold text-foreground">
+              <Icon name="widgets" size={15} className="text-primary" />
+              <span>Android Home-Screen Quick-Add Widget</span>
+            </p>
+            <p className="mt-1">
+              Long-press your home screen -&gt; Widgets -&gt; Alokasi (+ Rp) to launch Quick-Add in 1 tap, or long-press the Alokasi app icon.
+            </p>
+          </div>
         )}
       </Card>
 
@@ -1524,6 +1569,26 @@ export function SettingsView({
                   </p>
                 </Card>
 
+                <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5">
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">
+                      Auto-Sync in Background
+                    </p>
+                    <p className="text-[11px] text-muted">
+                      Auto-push after Quick-Add &amp; when leaving app
+                    </p>
+                  </div>
+                  <Switch.Root
+                    checked={settings.autoSyncGist ?? true}
+                    onCheckedChange={(checked) =>
+                      updateSettings({ autoSyncGist: checked })
+                    }
+                    className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+                  >
+                    <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+                  </Switch.Root>
+                </div>
+
                 <div className="grid grid-cols-2 gap-2">
                   <Button
                     variant="primary"
@@ -1729,6 +1794,123 @@ export function SettingsView({
             </div>
           </Tabs.Content>
         </Tabs.Root>
+      </Sheet>
+
+      {/* Merchant Auto-Rules Sheet */}
+      <Sheet
+        open={rulesSheetOpen}
+        onOpenChange={setRulesSheetOpen}
+        title="Merchant Auto-Rules"
+      >
+        <div className="space-y-4">
+          <p className="text-xs text-muted">
+            Alokasi learns from your notes (e.g. &quot;kopi kenangan&quot;) and auto-selects the matching bucket and wallet while you type in Quick-Add.
+          </p>
+
+          <div className="max-h-60 space-y-2 overflow-y-auto pr-1">
+            {merchantRules.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-border p-4 text-center text-xs text-muted">
+                No auto-rules yet. Log an expense with a note in Quick-Add or add one below.
+              </div>
+            ) : (
+              merchantRules.map((rule) => {
+                const bucketName =
+                  activeBuckets.find((b) => b.id === rule.bucketId)?.name ??
+                  rule.bucketId;
+                const walletName = rule.walletId
+                  ? wallets.find((w) => w.id === rule.walletId)?.name
+                  : undefined;
+
+                return (
+                  <div
+                    key={rule.id}
+                    className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5"
+                  >
+                    <div className="min-w-0 pr-2">
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {rule.keyword}
+                      </p>
+                      <p className="truncate text-xs text-muted tabular-nums">
+                        {bucketName}
+                        {walletName ? ` · ${walletName}` : ""}
+                        {` · ${rule.hitCount}x`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`Delete rule ${rule.keyword}`}
+                      onClick={async () => {
+                        await deleteMerchantRule(rule.id);
+                        onNotify(`Removed rule "${rule.keyword}"`);
+                      }}
+                      className="text-muted hover:text-danger cursor-pointer"
+                    >
+                      <Icon name="delete" size={18} />
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="space-y-2.5 border-t border-border pt-3">
+            <p className="text-xs font-semibold uppercase text-muted">Add Rule</p>
+            <input
+              type="text"
+              value={ruleKeywordDraft}
+              onChange={(e) => setRuleKeywordDraft(e.target.value)}
+              placeholder='Merchant keyword (e.g. "kopi kenangan")'
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm outline-none"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={ruleBucketDraft}
+                onChange={(e) => setRuleBucketDraft(e.target.value)}
+                className="rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs text-foreground outline-none"
+              >
+                {activeBuckets.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={ruleWalletDraft}
+                onChange={(e) => setRuleWalletDraft(e.target.value)}
+                className="rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs text-foreground outline-none"
+              >
+                <option value="">Any wallet</option>
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button
+              variant="primary"
+              className="w-full"
+              onClick={async () => {
+                const kw = ruleKeywordDraft.trim().toLowerCase();
+                if (kw.length < 2) {
+                  onNotify("Enter at least 2 characters");
+                  return;
+                }
+                const targetBucketId =
+                  ruleBucketDraft || activeBuckets[0]?.id || "b_needs";
+                await upsertMerchantRule({
+                  keyword: kw,
+                  bucketId: targetBucketId,
+                  walletId: ruleWalletDraft || undefined,
+                });
+                setRuleKeywordDraft("");
+                onNotify(`Saved rule "${kw}"`);
+              }}
+            >
+              <span>Save Auto-Rule</span>
+            </Button>
+          </div>
+        </div>
       </Sheet>
     </div>
   );

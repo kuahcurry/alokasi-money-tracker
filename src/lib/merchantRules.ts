@@ -1,7 +1,28 @@
 import type { MerchantRule } from "@/db/types";
 
+const GENERIC_STOPWORDS = new Set([
+  "makan",
+  "minum",
+  "lunch",
+  "dinner",
+  "breakfast",
+  "jajan",
+  "beli",
+  "bayar",
+  "expense",
+  "income",
+  "transfer",
+  "split",
+  "patungan",
+  "misc",
+  "other",
+]);
+
 export function extractLearnableKeyword(note: string): string | null {
-  const cleaned = note
+  const trimmed = note.trim();
+  if (/^(?:split|patungan)\b/i.test(trimmed)) return null;
+
+  const cleaned = trimmed
     .replace(/\[[^\]]*\]/g, " ")
     .replace(/(?:rp\s*)?\d+(?:[.,]\d+)*(?:\s*(?:jt|rb|k))?/gi, " ")
     .replace(/[^\p{L}\s-]/gu, " ")
@@ -9,8 +30,16 @@ export function extractLearnableKeyword(note: string): string | null {
     .trim()
     .toLowerCase();
 
-  if (cleaned.length < 3) return null;
-  return cleaned.slice(0, 36).trim();
+  const candidate = cleaned
+    .split(" ")
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(" ")
+    .slice(0, 36)
+    .trim();
+
+  if (candidate.length < 3 || GENERIC_STOPWORDS.has(candidate)) return null;
+  return candidate;
 }
 
 export function matchMerchantRule(

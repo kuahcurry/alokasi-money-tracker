@@ -13,6 +13,7 @@ import { PlanView } from "@/features/plan/PlanView";
 import { QuickAddSheet } from "@/features/quick-add/QuickAddSheet";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { useAlokasiData } from "@/hooks/useAlokasiData";
+import { runGistAutoSyncNow } from "@/lib/autoSync";
 import { cn } from "@/lib/utils";
 
 type NavTab = "home" | "buckets" | "activity" | "insights" | "plan" | "settings";
@@ -44,6 +45,7 @@ export default function App() {
     wishlistItems,
     ious,
     noSpendDays,
+    merchantRules,
     cycleWindow,
     summary,
   } = useAlokasiData();
@@ -84,7 +86,18 @@ export default function App() {
   }, [ready, settings]);
 
   useEffect(() => {
+    if (!ready) return;
+    void runGistAutoSyncNow();
+  }, [ready]);
+
+  useEffect(() => {
     const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        void runGistAutoSyncNow();
+      } else if (document.visibilityState === "visible") {
+        void runGistAutoSyncNow();
+      }
+
       if (!settings?.pinHash || !settings?.pinSalt) return;
       const mins = settings.autoLockMinutes ?? 5;
       if (mins < 0) return;
@@ -105,13 +118,49 @@ export default function App() {
   }, [settings?.pinHash, settings?.pinSalt, settings?.autoLockMinutes]);
 
   useEffect(() => {
+    const openQuickAddFromUrl = (rawUrl?: string | null) => {
+      if (!rawUrl) return;
+      if (
+        rawUrl.startsWith("alokasi://add") ||
+        rawUrl.includes("action=add")
+      ) {
+        setQuickAddTab("expense");
+        setEditingTx(null);
+        setQuickAddOpen(true);
+      }
+    };
+
     const params = new URLSearchParams(window.location.search);
     if (params.get("action") === "add") {
-      setQuickAddTab("expense");
-      setEditingTx(null);
-      setQuickAddOpen(true);
+      openQuickAddFromUrl("?action=add");
       window.history.replaceState({}, "", window.location.pathname);
     }
+
+    if (!Capacitor.isNativePlatform()) return;
+
+    let urlHandle: { remove: () => Promise<void> } | null = null;
+    let stateHandle: { remove: () => Promise<void> } | null = null;
+
+    CapApp.getLaunchUrl()
+      .then((res) => openQuickAddFromUrl(res?.url))
+      .catch(() => {});
+
+    CapApp.addListener("appUrlOpen", (event) => {
+      openQuickAddFromUrl(event.url);
+    }).then((h) => {
+      urlHandle = h;
+    });
+
+    CapApp.addListener("appStateChange", () => {
+      void runGistAutoSyncNow();
+    }).then((h) => {
+      stateHandle = h;
+    });
+
+    return () => {
+      void urlHandle?.remove();
+      void stateHandle?.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -318,6 +367,7 @@ export default function App() {
               activeBuckets={activeBuckets}
               wallets={wallets}
               templates={templates}
+              merchantRules={merchantRules}
               onBack={() => {
                 if (historyStackRef.current.length > 1) {
                   historyStackRef.current = historyStackRef.current.slice(0, -1);
@@ -402,6 +452,7 @@ export default function App() {
         subBuckets={subBuckets}
         wallets={wallets}
         templates={templates}
+        merchantRules={merchantRules}
         summary={summary}
         masked={settings.privacyBlur}
         onSaved={setToast}

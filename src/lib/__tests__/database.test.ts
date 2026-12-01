@@ -5,6 +5,7 @@ import {
   contributeToGoal,
   exportFullBackupJSON,
   importFullBackupJSON,
+  learnMerchantRule,
   logRecurringRuleNow,
   resetAllData,
   resolveWishlistItem,
@@ -104,10 +105,22 @@ describe("AlokasiDB offline persistence & backup", () => {
 
     await toggleNoSpendDay("2026-12-03", testDb);
 
+    await learnMerchantRule(
+      {
+        note: "Kopi Kenangan Mantan",
+        bucketId: "b_wants",
+        walletId: "w_ewallet",
+      },
+      testDb
+    );
+    const learnedRules = await testDb.merchantRules.toArray();
+    expect(learnedRules.some((r) => r.keyword === "kopi kenangan")).toBe(true);
+
     const backupJson = await exportFullBackupJSON(testDb);
     await resetAllData(testDb);
     expect(await testDb.transactions.count()).toBe(0);
     expect(await testDb.savingsGoals.count()).toBe(0);
+    expect(await testDb.merchantRules.count()).toBe(0);
 
     await importFullBackupJSON(backupJson, testDb);
     const restoredTxs = await testDb.transactions
@@ -118,6 +131,7 @@ describe("AlokasiDB offline persistence & backup", () => {
     expect(restoredTxs.some((t) => t.note === "Nasi Padang")).toBe(true);
     expect(await testDb.savingsGoals.count()).toBe(1);
     expect(await testDb.noSpendDays.count()).toBe(1);
+    expect(await testDb.merchantRules.count()).toBe(1);
 
     testDb.close();
   });

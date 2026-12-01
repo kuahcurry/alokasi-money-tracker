@@ -372,6 +372,7 @@ export async function exportFullBackupJSON(database: AlokasiDB = db): Promise<st
       wishlistItems: await database.wishlistItems.toArray(),
       ious: await database.ious.toArray(),
       noSpendDays: await database.noSpendDays.toArray(),
+      merchantRules: await database.merchantRules.toArray(),
     },
   };
   return JSON.stringify(payload, null, 2);
@@ -407,6 +408,7 @@ export async function importFullBackupJSON(
       database.wishlistItems,
       database.ious,
       database.noSpendDays,
+      database.merchantRules,
     ],
     async () => {
       await database.settings.clear();
@@ -422,6 +424,7 @@ export async function importFullBackupJSON(
       await database.wishlistItems.clear();
       await database.ious.clear();
       await database.noSpendDays.clear();
+      await database.merchantRules.clear();
 
       if (d.settings?.length) await database.settings.bulkPut(d.settings);
       if (d.buckets?.length) await database.buckets.bulkPut(d.buckets);
@@ -438,6 +441,8 @@ export async function importFullBackupJSON(
         await database.wishlistItems.bulkPut(d.wishlistItems);
       if (d.ious?.length) await database.ious.bulkPut(d.ious);
       if (d.noSpendDays?.length) await database.noSpendDays.bulkPut(d.noSpendDays);
+      if (d.merchantRules?.length)
+        await database.merchantRules.bulkPut(d.merchantRules);
     }
   );
 }
@@ -517,6 +522,7 @@ export async function resetAllData(database: AlokasiDB = db): Promise<void> {
       database.wishlistItems,
       database.ious,
       database.noSpendDays,
+      database.merchantRules,
     ],
     async () => {
       await database.settings.clear();
@@ -532,6 +538,7 @@ export async function resetAllData(database: AlokasiDB = db): Promise<void> {
       await database.wishlistItems.clear();
       await database.ious.clear();
       await database.noSpendDays.clear();
+      await database.merchantRules.clear();
 
       await database.settings.put({ ...DEFAULT_SETTINGS, updatedAt: Date.now() });
       await database.wallets.bulkPut(DEFAULT_WALLETS);
@@ -753,6 +760,64 @@ export async function toggleNoSpendDay(
   }
   await database.noSpendDays.put({ date: dateISO, markedAt: Date.now() });
   return true;
+}
+
+export async function upsertMerchantRule(
+  rule: Omit<MerchantRule, "id" | "updatedAt" | "hitCount"> & {
+    id?: string;
+    hitCount?: number;
+  },
+  database: AlokasiDB = db
+): Promise<string> {
+  const keyword = rule.keyword.trim().toLowerCase();
+  if (!keyword) {
+    throw new Error("Keyword is required");
+  }
+  const existing = await database.merchantRules
+    .where("keyword")
+    .equals(keyword)
+    .first();
+
+  const id = rule.id ?? existing?.id ?? createId("mr");
+  await database.merchantRules.put({
+    id,
+    keyword,
+    bucketId: rule.bucketId,
+    subBucketId: rule.subBucketId,
+    walletId: rule.walletId,
+    hitCount: rule.hitCount ?? (existing ? existing.hitCount + 1 : 1),
+    updatedAt: Date.now(),
+  });
+  return id;
+}
+
+export async function learnMerchantRule(
+  params: {
+    note: string;
+    bucketId: string;
+    subBucketId?: string;
+    walletId?: string;
+  },
+  database: AlokasiDB = db
+): Promise<string | null> {
+  const keyword = extractLearnableKeyword(params.note);
+  if (!keyword || !params.bucketId) return null;
+  return upsertMerchantRule(
+    {
+      keyword,
+      bucketId: params.bucketId,
+      subBucketId: params.subBucketId,
+      walletId: params.walletId,
+    },
+    database
+  );
+}
+
+export async function deleteMerchantRule(
+  id: string,
+  database: AlokasiDB = db
+): Promise<void> {
+  await database.merchantRules.delete(id);
 }
 
 export function previewAutoSplit(
