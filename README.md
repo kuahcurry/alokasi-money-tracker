@@ -17,7 +17,7 @@ Mobile-first, offline-first **IDR allowance & money tracker** styled with **Mate
   - 100% offline-first IndexedDB via Dexie.js (v3 schema).
   - 4/6-digit PIN Lock + WebAuthn Biometric Unlock + auto-lock timeout + 1-Tap Privacy Blur.
   - Travel FX converter (`USD`, `SGD`, `MYR`, `JPY`, `EUR`, `AUD` -> `IDR`) with editable offline rates.
-  - Optional Supabase Cloud Sync (Push / Pull snapshots across phone & laptop).
+  - **Private GitHub Gist Sync** (never pauses, `$0` forever, revision history) + Optional Supabase Cloud Sync.
   - Full JSON Backup/Restore + CSV export, OLED/Light/System themes, PWA + Capacitor Android `.apk` with native haptics & status bar.
 
 ---
@@ -57,7 +57,15 @@ npm run cap:open:android
 
 ---
 
-## Optional Supabase Cloud Sync Setup
+## Cloud Sync Options (Both Optional)
+
+### 1. Private GitHub Gist Sync (Recommended — Never Pauses, $0 Forever)
+1. On GitHub, go to **Settings -> Developer settings -> Personal access tokens -> Tokens (classic)**.
+2. Click **Generate new token (classic)** and check **ONLY** the `gist` scope.
+3. Open **Settings -> Cloud Sync -> GitHub Gist** inside Alokasi and paste your token.
+4. Tap **Push to Gist** to create/update your private secret Gist (`alokasi-backup.json`), or **Pull from Gist** on another device (with full GitHub revision history). Sensitive tokens and API keys are automatically stripped before upload.
+
+### 2. Optional Supabase Cloud Sync
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Run [supabase/schema.sql](supabase/schema.sql) in your Supabase **SQL Editor**.
-3. Open **Settings -> Cloud Sync (Supabase)** inside Alokasi, enter your **Project URL** + **Anon Public Key** (or set `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` in `.env`), and sign in or create an account.
+3. Open **Settings -> Cloud Sync -> Supabase** inside Alokasi, enter your **Project URL** + **Anon Public Key** (or set `VITE_SUPABASE_URL` / `VITE_SUPABASE_ANON_KEY` in `.env`), and sign in or create an account.

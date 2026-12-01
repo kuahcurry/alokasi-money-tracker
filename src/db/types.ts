@@ -35,6 +35,10 @@ export interface AppSettings {
   supabaseAccessToken?: string;
   supabaseRefreshToken?: string;
   lastSyncedAt?: number;
+  githubGistToken?: string;
+  githubGistId?: string;
+  githubUsername?: string;
+  lastGistSyncedAt?: number;
   updatedAt: number;
 }
 

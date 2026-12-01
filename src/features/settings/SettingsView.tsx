@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import * as Switch from "@radix-ui/react-switch";
+import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
@@ -25,6 +26,12 @@ import type {
   Wallet,
 } from "@/db/types";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
+import {
+  findAlokasiGist,
+  pullBackupFromGist,
+  pushBackupToGist,
+  verifyGitHubToken,
+} from "@/lib/gistSync";
 import {
   generateSalt,
   hashPin,
@@ -106,8 +113,12 @@ export function SettingsView({
   const [fxSheetOpen, setFxSheetOpen] = useState(false);
   const [fxDraft, setFxDraft] = useState<Record<string, string>>({});
 
-  // Phase 4: Optional Supabase Cloud Sync
+  // Phase 4: Cloud Sync (GitHub Gist + Supabase)
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
+  const [syncProviderTab, setSyncProviderTab] = useState<"gist" | "supabase">("gist");
+  const [gistTokenDraft, setGistTokenDraft] = useState(settings.githubGistToken ?? "");
+  const [gistIdDraft, setGistIdDraft] = useState(settings.githubGistId ?? "");
+  const [showAdvancedGist, setShowAdvancedGist] = useState(false);
   const [sbUrlDraft, setSbUrlDraft] = useState(
     settings.supabaseUrl ?? import.meta.env.VITE_SUPABASE_URL ?? ""
   );
@@ -119,11 +130,112 @@ export function SettingsView({
   const [syncBusy, setSyncBusy] = useState(false);
 
   const openSyncSheet = () => {
+    setSyncProviderTab(
+      settings.supabaseAccessToken && !settings.githubGistToken ? "supabase" : "gist"
+    );
+    setGistTokenDraft(settings.githubGistToken ?? "");
+    setGistIdDraft(settings.githubGistId ?? "");
+    setShowAdvancedGist(false);
     setSbUrlDraft(settings.supabaseUrl ?? import.meta.env.VITE_SUPABASE_URL ?? "");
     setSbKeyDraft(settings.supabaseAnonKey ?? import.meta.env.VITE_SUPABASE_ANON_KEY ?? "");
     setSbEmailDraft(settings.supabaseEmail ?? "");
     setSbPasswordDraft("");
     setSyncSheetOpen(true);
+  };
+
+  const handleConnectGist = async () => {
+    const token = gistTokenDraft.trim();
+    if (!token) {
+      onNotify("Paste your GitHub Personal Access Token (gist scope)");
+      return;
+    }
+    setSyncBusy(true);
+    try {
+      const { username } = await verifyGitHubToken(token);
+      let resolvedGistId = gistIdDraft.trim() || undefined;
+      if (!resolvedGistId) {
+        const existing = await findAlokasiGist(token);
+        resolvedGistId = existing?.gistId;
+      }
+      await updateSettings({
+        githubGistToken: token,
+        githubUsername: username,
+        githubGistId: resolvedGistId,
+      });
+      onNotify(
+        resolvedGistId
+          ? `Connected @${username} (existing backup found)`
+          : `Connected @${username} — tap Push to create secret Gist`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to verify GitHub token");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handlePushGist = async () => {
+    const token = settings.githubGistToken?.trim();
+    if (!token) return;
+    setSyncBusy(true);
+    try {
+      const json = await exportFullBackupJSON();
+      const res = await pushBackupToGist(
+        { token, gistId: settings.githubGistId },
+        json
+      );
+      await updateSettings({
+        githubGistId: res.gistId,
+        lastGistSyncedAt: Date.now(),
+      });
+      onNotify("Pushed backup to secret GitHub Gist");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "GitHub Gist push failed");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handlePullGist = async () => {
+    const token = settings.githubGistToken?.trim();
+    const gistId = settings.githubGistId?.trim();
+    if (!token || !gistId) return;
+    setSyncBusy(true);
+    try {
+      const pulled = await pullBackupFromGist({ token, gistId });
+      const preservedCreds = {
+        githubGistToken: token,
+        githubGistId: gistId,
+        githubUsername: settings.githubUsername,
+        lastGistSyncedAt: Date.now(),
+        geminiApiKey: settings.geminiApiKey,
+        supabaseUrl: settings.supabaseUrl,
+        supabaseAnonKey: settings.supabaseAnonKey,
+        supabaseEmail: settings.supabaseEmail,
+        supabaseUserId: settings.supabaseUserId,
+        supabaseAccessToken: settings.supabaseAccessToken,
+        supabaseRefreshToken: settings.supabaseRefreshToken,
+        lastSyncedAt: settings.lastSyncedAt,
+      };
+      await importFullBackupJSON(pulled.payloadJson);
+      await updateSettings(preservedCreds);
+      onNotify("Restored backup from GitHub Gist");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "GitHub Gist pull failed");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleDisconnectGist = async () => {
+    await updateSettings({
+      githubGistToken: undefined,
+      githubGistId: undefined,
+      githubUsername: undefined,
+    });
+    setGistTokenDraft("");
+    setGistIdDraft("");
+    onNotify("Disconnected GitHub Gist sync");
   };
 
   const withValidToken = async () => {
@@ -573,11 +685,13 @@ export function SettingsView({
           <div className="flex items-center gap-3">
             <Icon name="cloud_sync" size={20} className="text-primary" />
             <div>
-              <p className="text-sm font-medium text-foreground">Cloud Sync (Supabase)</p>
+              <p className="text-sm font-medium text-foreground">Cloud Sync</p>
               <p className="text-xs text-muted">
-                {settings.supabaseAccessToken && settings.supabaseEmail
-                  ? `Connected · ${settings.supabaseEmail}`
-                  : "Optional multi-device sync"}
+                {settings.githubGistToken && settings.githubUsername
+                  ? `GitHub Gist · @${settings.githubUsername}`
+                  : settings.supabaseAccessToken && settings.supabaseEmail
+                    ? `Supabase · ${settings.supabaseEmail}`
+                    : "GitHub Gist (never pauses) or Supabase"}
               </p>
             </div>
           </div>
@@ -1121,120 +1235,261 @@ export function SettingsView({
         </div>
       </Sheet>
 
-      {/* Supabase Cloud Sync Sheet */}
+      {/* Cloud Sync Sheet (GitHub Gist + Supabase) */}
       <Sheet
         open={syncSheetOpen}
         onOpenChange={setSyncSheetOpen}
-        title="Cloud Sync (Supabase)"
-        description="Sync encrypted-at-rest JSON snapshots across your phone and laptop"
+        title="Cloud Sync"
+        description="Sync across your phone and laptop with a Secret GitHub Gist or Supabase"
       >
-        <div className="space-y-4">
-          {settings.supabaseAccessToken && settings.supabaseUserId ? (
-            <div className="space-y-3">
-              <Card tone="high" className="space-y-1 p-3.5 text-xs">
-                <p className="font-semibold text-primary">Connected Account</p>
-                <p className="text-sm font-medium text-foreground">
-                  {settings.supabaseEmail}
-                </p>
-                <p className="text-muted">
-                  {settings.lastSyncedAt
-                    ? `Last synced: ${new Date(settings.lastSyncedAt).toLocaleString()}`
-                    : "Not synced yet"}
-                </p>
-              </Card>
+        <Tabs.Root
+          value={syncProviderTab}
+          onValueChange={(v) => setSyncProviderTab(v as "gist" | "supabase")}
+          className="space-y-4"
+        >
+          <Tabs.List className="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-surface-high p-1">
+            <Tabs.Trigger
+              value="gist"
+              className="rounded-xl py-2 text-xs font-semibold text-muted transition-colors data-[state=active]:bg-surface data-[state=active]:text-foreground cursor-pointer"
+            >
+              GitHub Gist
+            </Tabs.Trigger>
+            <Tabs.Trigger
+              value="supabase"
+              className="rounded-xl py-2 text-xs font-semibold text-muted transition-colors data-[state=active]:bg-surface data-[state=active]:text-foreground cursor-pointer"
+            >
+              Supabase
+            </Tabs.Trigger>
+          </Tabs.List>
 
-              <div className="grid grid-cols-2 gap-2">
+          {/* GitHub Gist Tab */}
+          <Tabs.Content value="gist" className="space-y-4 outline-none">
+            {settings.githubGistToken ? (
+              <div className="space-y-3">
+                <Card tone="high" className="space-y-1 p-3.5 text-xs">
+                  <p className="font-semibold text-primary">
+                    Secret GitHub Gist Connected
+                  </p>
+                  <p className="text-sm font-medium text-foreground">
+                    @{settings.githubUsername ?? "github"}
+                  </p>
+                  <p className="truncate text-muted">
+                    {settings.githubGistId
+                      ? `Gist ID: ${settings.githubGistId}`
+                      : "Will create secret Gist on first Push"}
+                  </p>
+                  <p className="text-muted">
+                    {settings.lastGistSyncedAt
+                      ? `Last synced: ${new Date(settings.lastGistSyncedAt).toLocaleString()}`
+                      : "Not synced yet"}
+                  </p>
+                </Card>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant="primary"
+                    disabled={syncBusy}
+                    onClick={handlePushGist}
+                  >
+                    <Icon name="cloud_upload" size={16} />
+                    <span>Push to Gist</span>
+                  </Button>
+                  <Button
+                    variant="tonal"
+                    disabled={syncBusy || !settings.githubGistId}
+                    onClick={handlePullGist}
+                  >
+                    <Icon name="cloud_download" size={16} />
+                    <span>Pull from Gist</span>
+                  </Button>
+                </div>
+
+                {settings.githubGistId && (
+                  <a
+                    href={`https://gist.github.com/${settings.githubGistId}/revisions`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-border text-xs font-medium text-foreground hover:bg-surface-high"
+                  >
+                    <Icon name="history" size={15} />
+                    <span>Open Gist Revision History</span>
+                  </a>
+                )}
+
                 <Button
-                  variant="primary"
-                  disabled={syncBusy}
-                  onClick={handlePushCloud}
+                  variant="danger"
+                  size="sm"
+                  className="w-full"
+                  onClick={handleDisconnectGist}
                 >
-                  <Icon name="cloud_upload" size={16} />
-                  <span>Push to Cloud</span>
-                </Button>
-                <Button
-                  variant="tonal"
-                  disabled={syncBusy}
-                  onClick={handlePullCloud}
-                >
-                  <Icon name="cloud_download" size={16} />
-                  <span>Pull from Cloud</span>
+                  <span>Disconnect Gist</span>
                 </Button>
               </div>
+            ) : (
+              <div className="space-y-3">
+                <Card tone="high" className="space-y-1.5 p-3.5 text-xs text-muted">
+                  <p className="font-semibold text-foreground">
+                    Free forever & never pauses
+                  </p>
+                  <p>
+                    1. Open GitHub Settings -&gt; Developer settings -&gt; Personal access tokens -&gt; Tokens (classic).
+                  </p>
+                  <p>
+                    2. Generate a new token with ONLY the <strong className="text-foreground">gist</strong> scope checked.
+                  </p>
+                  <p>
+                    3. Paste it below. Alokasi stores data in a private secret Gist.
+                  </p>
+                </Card>
 
+                <input
+                  type="password"
+                  value={gistTokenDraft}
+                  onChange={(e) => setGistTokenDraft(e.target.value)}
+                  placeholder="ghp_... (GitHub Token with gist scope)"
+                  className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs outline-none focus:border-primary"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => setShowAdvancedGist((v) => !v)}
+                  className="text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+                >
+                  {showAdvancedGist ? "Hide optional Gist ID" : "Have an existing Gist ID? (optional)"}
+                </button>
+
+                {showAdvancedGist && (
+                  <input
+                    type="text"
+                    value={gistIdDraft}
+                    onChange={(e) => setGistIdDraft(e.target.value)}
+                    placeholder="Optional Gist ID (auto-detected if blank)"
+                    className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
+                  />
+                )}
+
+                <Button
+                  variant="primary"
+                  className="w-full"
+                  disabled={syncBusy}
+                  onClick={handleConnectGist}
+                >
+                  <Icon name="link" size={16} />
+                  <span>{syncBusy ? "Verifying..." : "Connect GitHub Gist"}</span>
+                </Button>
+              </div>
+            )}
+          </Tabs.Content>
+
+          {/* Supabase Tab */}
+          <Tabs.Content value="supabase" className="space-y-4 outline-none">
+            {settings.supabaseAccessToken && settings.supabaseUserId ? (
+              <div className="space-y-3">
+                <Card tone="high" className="space-y-1 p-3.5 text-xs">
+                  <p className="font-semibold text-primary">Connected Account</p>
+                  <p className="text-sm font-medium text-foreground">
+                    {settings.supabaseEmail}
+                  </p>
+                  <p className="text-muted">
+                    {settings.lastSyncedAt
+                      ? `Last synced: ${new Date(settings.lastSyncedAt).toLocaleString()}`
+                      : "Not synced yet"}
+                  </p>
+                </Card>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant="primary"
+                    disabled={syncBusy}
+                    onClick={handlePushCloud}
+                  >
+                    <Icon name="cloud_upload" size={16} />
+                    <span>Push to Cloud</span>
+                  </Button>
+                  <Button
+                    variant="tonal"
+                    disabled={syncBusy}
+                    onClick={handlePullCloud}
+                  >
+                    <Icon name="cloud_download" size={16} />
+                    <span>Pull from Cloud</span>
+                  </Button>
+                </div>
+
+                <Button
+                  variant="danger"
+                  size="sm"
+                  className="w-full"
+                  onClick={handleSignOutCloud}
+                >
+                  <span>Sign Out</span>
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <input
+                  type="url"
+                  value={sbUrlDraft}
+                  onChange={(e) => setSbUrlDraft(e.target.value)}
+                  placeholder="Supabase Project URL (https://xxx.supabase.co)"
+                  className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
+                />
+                <input
+                  type="password"
+                  value={sbKeyDraft}
+                  onChange={(e) => setSbKeyDraft(e.target.value)}
+                  placeholder="Supabase Anon Public Key"
+                  className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
+                />
+                <input
+                  type="email"
+                  value={sbEmailDraft}
+                  onChange={(e) => setSbEmailDraft(e.target.value)}
+                  placeholder="Email"
+                  className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
+                />
+                <input
+                  type="password"
+                  value={sbPasswordDraft}
+                  onChange={(e) => setSbPasswordDraft(e.target.value)}
+                  placeholder="Password"
+                  className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <Button
+                    variant="primary"
+                    disabled={syncBusy}
+                    onClick={() => handleSupabaseAuth("signin")}
+                  >
+                    <span>Sign In</span>
+                  </Button>
+                  <Button
+                    variant="tonal"
+                    disabled={syncBusy}
+                    onClick={() => handleSupabaseAuth("signup")}
+                  >
+                    <span>Sign Up</span>
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="border-t border-border pt-3">
               <Button
-                variant="danger"
+                variant="outline"
                 size="sm"
                 className="w-full"
-                onClick={handleSignOutCloud}
+                onClick={async () => {
+                  await navigator.clipboard?.writeText(SUPABASE_SCHEMA_SQL);
+                  onNotify("Supabase SQL schema copied");
+                }}
               >
-                <span>Sign Out</span>
+                <Icon name="content_copy" size={15} />
+                <span>Copy Supabase SQL Setup</span>
               </Button>
             </div>
-          ) : (
-            <div className="space-y-3">
-              <input
-                type="url"
-                value={sbUrlDraft}
-                onChange={(e) => setSbUrlDraft(e.target.value)}
-                placeholder="Supabase Project URL (https://xxx.supabase.co)"
-                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
-              />
-              <input
-                type="password"
-                value={sbKeyDraft}
-                onChange={(e) => setSbKeyDraft(e.target.value)}
-                placeholder="Supabase Anon Public Key"
-                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
-              />
-              <input
-                type="email"
-                value={sbEmailDraft}
-                onChange={(e) => setSbEmailDraft(e.target.value)}
-                placeholder="Email"
-                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
-              />
-              <input
-                type="password"
-                value={sbPasswordDraft}
-                onChange={(e) => setSbPasswordDraft(e.target.value)}
-                placeholder="Password"
-                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
-              />
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant="primary"
-                  disabled={syncBusy}
-                  onClick={() => handleSupabaseAuth("signin")}
-                >
-                  <span>Sign In</span>
-                </Button>
-                <Button
-                  variant="tonal"
-                  disabled={syncBusy}
-                  onClick={() => handleSupabaseAuth("signup")}
-                >
-                  <span>Sign Up</span>
-                </Button>
-              </div>
-            </div>
-          )}
-
-          <div className="border-t border-border pt-3">
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={async () => {
-                await navigator.clipboard?.writeText(SUPABASE_SCHEMA_SQL);
-                onNotify("Supabase SQL schema copied");
-              }}
-            >
-              <Icon name="content_copy" size={15} />
-              <span>Copy Supabase SQL Setup</span>
-            </Button>
-          </div>
-        </div>
+          </Tabs.Content>
+        </Tabs.Root>
       </Sheet>
     </div>
   );
