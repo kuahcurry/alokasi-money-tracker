@@ -3,6 +3,7 @@ import type { BucketColorKey } from "@/lib/tokens";
 export type CycleType = "monthly" | "biweekly" | "weekly";
 export type ThemeMode = "oled" | "light" | "system";
 export type RolloverRule = "carry_over" | "sweep_savings" | "reset";
+export type FixedCostKind = "bill" | "subscription";
 export type FXCurrency = "IDR" | "USD" | "SGD" | "MYR" | "JPY" | "EUR" | "AUD";
 export type TransactionType =
   | "expense"
@@ -56,6 +57,7 @@ export interface Bucket {
   rolloverRule: RolloverRule;
   carryOverBalance: number;
   isSavingsBucket: boolean;
+  dailyLimit?: number | null;
   sortOrder: number;
   archived: boolean;
 }
@@ -83,6 +85,7 @@ export interface FixedCost {
   amount: number;
   dueDay: number;
   walletId: string;
+  kind?: FixedCostKind;
   active: boolean;
 }
 

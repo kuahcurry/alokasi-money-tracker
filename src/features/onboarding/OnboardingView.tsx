@@ -166,7 +166,7 @@ export function OnboardingView({
   };
 
   return (
-    <div className="safe-top-pad mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between bg-canvas px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+    <div className="app-scroll-shell safe-top-pad mx-auto flex w-full max-w-md flex-col justify-between bg-canvas px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <div className="space-y-6 pt-2">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-primary">

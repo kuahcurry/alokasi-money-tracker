@@ -105,7 +105,7 @@ export function InsightsView({
       </header>
 
       {/* Executive Monthly Health & Conclusions */}
-      <Card className="space-y-4 p-4">
+      <Card className="glass-hero space-y-4 p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -133,30 +133,79 @@ export function InsightsView({
           </div>
         </div>
 
-        <div className="grid grid-cols-4 gap-2 text-[11px]">
+        <div className="grid grid-cols-2 gap-2.5 text-xs">
           {[
-            { label: "Savings", val: health.pillars.savingsScore, max: 30 },
-            { label: "Pacing", val: health.pillars.pacingScore, max: 25 },
-            { label: "Buckets", val: health.pillars.adherenceScore, max: 25 },
-            { label: "Habits", val: health.pillars.habitScore, max: 20 },
-          ].map((p) => (
-            <div
-              key={p.label}
-              className="space-y-1 rounded-xl border border-border bg-surface-high p-2"
-            >
-              <div className="flex items-center justify-between tabular-nums">
-                <span className="text-muted">{p.label}</span>
-                <span className="font-semibold text-foreground">
-                  {p.val}/{p.max}
-                </span>
+            {
+              label: "Savings",
+              sub: "Projected rate",
+              icon: "savings",
+              val: health.pillars.savingsScore,
+              max: 30,
+            },
+            {
+              label: "Pacing",
+              sub: "Cycle tempo",
+              icon: "speed",
+              val: health.pillars.pacingScore,
+              max: 25,
+            },
+            {
+              label: "Buckets",
+              sub: "Limit health",
+              icon: "pie_chart",
+              val: health.pillars.adherenceScore,
+              max: 25,
+            },
+            {
+              label: "Habits",
+              sub: "Streak & focus",
+              icon: "local_fire_department",
+              val: health.pillars.habitScore,
+              max: 20,
+            },
+          ].map((p) => {
+            const pct = Math.min(100, Math.max(0, (p.val / p.max) * 100));
+            const fillHex = pct >= 70 ? "#10B981" : pct >= 45 ? "#F59E0B" : "#EF4444";
+            return (
+              <div
+                key={p.label}
+                className="relative overflow-hidden rounded-2xl border border-border bg-surface-high p-3"
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 transition-[width] duration-300"
+                  style={{
+                    width: `${pct}%`,
+                    background: `linear-gradient(90deg, ${fillHex}26 0%, ${fillHex}0D 100%)`,
+                  }}
+                />
+                <div className="relative z-10 flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Icon
+                        name={p.icon}
+                        size={14}
+                        className={
+                          pct >= 70
+                            ? "text-primary"
+                            : pct >= 45
+                              ? "text-warning"
+                              : "text-danger"
+                        }
+                      />
+                      <span className="truncate font-semibold text-foreground">
+                        {p.label}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[10px] text-muted">{p.sub}</p>
+                  </div>
+                  <span className="shrink-0 whitespace-nowrap font-bold text-foreground tabular-nums">
+                    {p.val}/{p.max}
+                  </span>
+                </div>
               </div>
-              <ProgressBar
-                valuePct={(p.val / p.max) * 100}
-                heightClass="h-1"
-                barClassName="bg-primary"
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="space-y-2 border-t border-border pt-3">
@@ -256,6 +305,76 @@ export function InsightsView({
           </div>
         </div>
       </Card>
+
+      {/* Daily Limit Guardrails */}
+      {health.dailyLimits.length > 0 && (
+        <Card className="space-y-3 p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground">
+              Daily Limit Guardrails
+            </h2>
+            <span className="text-[11px] text-muted">Per-bucket caps</span>
+          </div>
+
+          <div className="space-y-2.5">
+            {health.dailyLimits.map((dl) => {
+              const token = BUCKET_COLOR_TOKENS[dl.color];
+              const overToday = dl.todaySpent > dl.dailyLimit;
+              return (
+                <div
+                  key={dl.bucketId}
+                  className="space-y-2 rounded-2xl border border-border bg-surface-high p-3 text-xs tabular-nums"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <Icon
+                        name={dl.icon}
+                        size={16}
+                        className={cn("shrink-0", token.text)}
+                      />
+                      <span className="truncate font-semibold text-foreground">
+                        {dl.name}
+                      </span>
+                    </div>
+                    <span
+                      className={cn(
+                        "shrink-0 whitespace-nowrap font-semibold",
+                        dl.breachDays === 0 ? "text-primary" : "text-warning"
+                      )}
+                    >
+                      {dl.compliancePct}% compliant ({dl.elapsedDays - dl.breachDays}/
+                      {dl.elapsedDays}d)
+                    </span>
+                  </div>
+
+                  <ProgressBar
+                    valuePct={dl.compliancePct}
+                    heightClass="h-1.5"
+                    barClassName={
+                      dl.breachDays === 0 ? "bg-primary" : "bg-warning"
+                    }
+                  />
+
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+                    <span>
+                      Cap {formatIDR(dl.dailyLimit, { compact: true, masked })}/d ·
+                      Avg {formatIDR(dl.avgDailySpent, { compact: true, masked })}/d
+                    </span>
+                    <span
+                      className={cn(
+                        "whitespace-nowrap font-semibold",
+                        overToday ? "text-danger" : "text-foreground"
+                      )}
+                    >
+                      Today {formatIDR(dl.todaySpent, { compact: true, masked })}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
 
       {/* C2: Spending Breakdown Donut */}
       <Card className="space-y-3 p-4">

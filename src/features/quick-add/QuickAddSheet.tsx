@@ -279,6 +279,42 @@ export function QuickAddSheet({
     [parsedAmount, patunganPeople]
   );
 
+  const selectedBucketStat = useMemo(
+    () => summary.bucketStats.find((s) => s.bucket.id === bucketId) ?? null,
+    [summary.bucketStats, bucketId]
+  );
+
+  const projectedTodaySpend = useMemo(() => {
+    if (!selectedBucketStat?.dailyLimit) return 0;
+    const today = getTodayISO();
+    const editingTodayDelta =
+      editingTx &&
+      editingTx.type === "expense" &&
+      editingTx.bucketId === bucketId &&
+      editingTx.date === today
+        ? editingTx.amount
+        : 0;
+    const pendingSpend =
+      tab === "expense" && !splitMode
+        ? patunganMode
+          ? patunganSplit.myShare
+          : parsedAmount
+        : 0;
+    return Math.max(
+      0,
+      selectedBucketStat.todaySpent - editingTodayDelta + pendingSpend
+    );
+  }, [
+    selectedBucketStat,
+    editingTx,
+    bucketId,
+    tab,
+    splitMode,
+    patunganMode,
+    patunganSplit.myShare,
+    parsedAmount,
+  ]);
+
   const learnableKeyword = useMemo(
     () => extractLearnableKeyword(note),
     [note]
@@ -1045,6 +1081,40 @@ export function QuickAddSheet({
                         <span>{sub.name}</span>
                       </button>
                     ))}
+                  </div>
+                )}
+
+                {selectedBucketStat?.dailyLimit && (
+                  <div
+                    className={cn(
+                      "flex items-center justify-between rounded-2xl border px-3 py-2 text-xs tabular-nums",
+                      projectedTodaySpend > selectedBucketStat.dailyLimit
+                        ? "border-danger/35 bg-danger/10 text-danger"
+                        : "border-border bg-surface-high text-muted"
+                    )}
+                  >
+                    <span className="flex items-center gap-1.5 font-medium">
+                      <Icon
+                        name={
+                          projectedTodaySpend > selectedBucketStat.dailyLimit
+                            ? "warning"
+                            : "verified_user"
+                        }
+                        size={15}
+                      />
+                      <span>
+                        {projectedTodaySpend > selectedBucketStat.dailyLimit
+                          ? "Exceeds daily limit"
+                          : "Daily limit"}
+                      </span>
+                    </span>
+                    <span className="font-semibold">
+                      {formatIDR(projectedTodaySpend, { compact: true, masked })} /{" "}
+                      {formatIDR(selectedBucketStat.dailyLimit, {
+                        compact: true,
+                        masked,
+                      })}
+                    </span>
                   </div>
                 )}
               </>

@@ -304,12 +304,13 @@ export default function App() {
     settings.billReminderEnabled === false ? [] : dueRecurringRules;
 
   return (
-    <div className="relative mx-auto min-h-dvh w-full max-w-md bg-canvas text-foreground">
-      <main className="safe-top-pad px-4 pb-36">
-        {availableUpdate?.hasUpdate &&
-          !updateBannerDismissed &&
-          activeTab !== "settings" && (
-            <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-xs">
+    <div className="relative mx-auto h-dvh w-full max-w-md overflow-hidden bg-canvas text-foreground">
+      <div className="app-scroll-shell">
+        <main className="safe-top-pad px-4 pb-36">
+          {availableUpdate?.hasUpdate &&
+            !updateBannerDismissed &&
+            activeTab !== "settings" && (
+              <div className="glass-pill mb-3 flex items-center justify-between gap-2 rounded-2xl px-3.5 py-2.5 text-xs">
               <div className="flex min-w-0 items-center gap-2">
                 <Icon name="system_update" size={16} className="shrink-0 text-primary" />
                 <span className="truncate font-medium text-foreground">
@@ -426,11 +427,12 @@ export default function App() {
           )}
         </div>
       </main>
+      </div>
 
       {/* Toast Feedback */}
       {toast && (
         <div className="pointer-events-none fixed inset-x-0 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex justify-center px-4 animate-fade-in">
-          <div className="rounded-full border border-border bg-surface-highest px-4 py-2 text-xs font-medium text-foreground shadow-lg">
+          <div className="glass-pill rounded-full px-4 py-2 text-xs font-medium text-foreground">
             {toast}
           </div>
         </div>

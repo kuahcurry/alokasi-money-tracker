@@ -117,6 +117,8 @@ describe("AlokasiDB offline persistence & backup", () => {
     expect(learnedRules.some((r) => r.keyword === "kopi kenangan")).toBe(true);
 
     const backupJson = await exportFullBackupJSON(testDb);
+    expect(backupJson).not.toContain("githubGistToken");
+    expect(backupJson).not.toContain("geminiApiKey");
     await resetAllData(testDb);
     expect(await testDb.transactions.count()).toBe(0);
     expect(await testDb.savingsGoals.count()).toBe(0);

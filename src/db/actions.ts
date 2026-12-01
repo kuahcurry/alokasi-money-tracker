@@ -353,13 +353,29 @@ export async function applyCycleRollover(
   return { sweptTotal: outcome.sweptTotal };
 }
 
-export async function exportFullBackupJSON(database: AlokasiDB = db): Promise<string> {
+export async function exportFullBackupJSON(
+  database: AlokasiDB = db,
+  opts?: { includeSecrets?: boolean }
+): Promise<string> {
+  const rawSettings = await database.settings.toArray();
+  const safeSettings = opts?.includeSecrets
+    ? rawSettings
+    : rawSettings.map((entry) => {
+        const cleaned = { ...entry };
+        delete cleaned.githubGistToken;
+        delete cleaned.supabaseAccessToken;
+        delete cleaned.supabaseRefreshToken;
+        delete cleaned.supabaseAnonKey;
+        delete cleaned.geminiApiKey;
+        return cleaned;
+      });
+
   const payload: BackupPayload = {
     version: 2,
     exportedAt: Date.now(),
     app: "alokasi",
     data: {
-      settings: await database.settings.toArray(),
+      settings: safeSettings,
       buckets: await database.buckets.toArray(),
       subBuckets: await database.subBuckets.toArray(),
       wallets: await database.wallets.toArray(),
@@ -448,11 +464,12 @@ export async function importFullBackupJSON(
 }
 
 function escapeCSV(val: string | number): string {
-  const str = String(val);
-  if (/[",\n]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
+  const raw = String(val);
+  const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  if (/[",\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
   }
-  return str;
+  return safe;
 }
 
 export async function exportTransactionsCSV(database: AlokasiDB = db): Promise<string> {

@@ -59,6 +59,48 @@ describe("allocateByPercentage", () => {
     expect(partial.foods).toBe(46.88);
     expect(partial.needs).toBe(15.63);
   });
+
+  it("tracks per-bucket daily limits and breach days", () => {
+    const cycle = getCycleWindow(new Date(), "monthly", 1);
+    const today = new Date();
+    const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+
+    const cappedBuckets = DEFAULT_BUCKETS.map((b) =>
+      b.id === "b_needs" ? { ...b, dailyLimit: 50_000 } : b
+    );
+
+    const txs: Transaction[] = [
+      {
+        id: "tx_day1",
+        cycleKey: cycle.cycleKey,
+        date: todayISO,
+        createdAt: 1,
+        type: "expense",
+        amount: 65_000,
+        bucketId: "b_needs",
+        walletId: "w_cash",
+        note: "Dinner + snacks",
+        tags: [],
+      },
+    ];
+
+    const summary = computeCycleSummary({
+      settings: { ...DEFAULT_SETTINGS, monthlyAllowance: 3_200_000 },
+      cycle,
+      buckets: cappedBuckets,
+      subBuckets: DEFAULT_SUB_BUCKETS,
+      fixedCosts: [],
+      wallets: DEFAULT_WALLETS,
+      cycleTransactions: txs,
+      allTransactions: txs,
+    });
+
+    const needs = summary.bucketStats.find((s) => s.bucket.id === "b_needs")!;
+    expect(needs.dailyLimit).toBe(50_000);
+    expect(needs.todaySpent).toBe(65_000);
+    expect(needs.isOverDailyLimit).toBe(true);
+    expect(needs.dailyLimitBreachDays).toBe(1);
+  });
 });
 
 describe("computeCycleSummary & rollover", () => {

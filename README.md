@@ -40,11 +40,7 @@ npm run dev
 2. Import the repo in [Vercel](https://vercel.com) (`npm run build`, output `dist`).
 3. Open the live URL on your phone in Chrome/Safari and tap **Add to Home Screen / Install App**.
 
-### 2. GitHub Pages (Automatic)
-- Push to `main` — [deploy-pages.yml](.github/workflows/deploy-pages.yml) builds with `VITE_BASE_PATH=/<repo>/` and publishes automatically.
-- Make sure **Settings -> Pages -> Source** is set to **GitHub Actions** in your repository.
-
-### 3. Android `.apk` via GitHub Actions (No Android Studio Needed)
+### 2. Android `.apk` via GitHub Actions (No Android Studio Needed)
 - Every push to `main` (or tag `v*`) triggers [android-apk.yml](.github/workflows/android-apk.yml), which builds your Android `.apk` with native Biometrics, Speech Recognition, Haptics, Status Bar, Home-Screen `+ Rp` Widget, and a **1-tap in-app APK Updater** (downloads with live progress and launches the Android installer directly inside Alokasi) from **GitHub Releases**.
 - **One-Time Permanent Signing Key (Allows seamless APK updates without uninstalling):**
   1. Generate a keystore once on Windows (comes with Java / Android Studio, or run in GitHub Codespaces):

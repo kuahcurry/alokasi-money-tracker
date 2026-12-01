@@ -107,6 +107,12 @@ if (fs.existsSync(manifestPath)) {
     manifest = manifest.replace("</application>", `${providerBlock}\n    </application>`);
   }
 
+  if (manifest.includes('android:allowBackup="true"')) {
+    manifest = manifest.replace('android:allowBackup="true"', 'android:allowBackup="false"');
+  } else if (!manifest.includes("android:allowBackup")) {
+    manifest = manifest.replace("<application", '<application\n        android:allowBackup="false"');
+  }
+
   fs.writeFileSync(manifestPath, manifest, "utf8");
   console.log("[configure-android] AndroidManifest.xml configured.");
 

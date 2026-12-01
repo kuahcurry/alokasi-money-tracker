@@ -24,6 +24,7 @@ import type {
   AppSettings,
   Bucket,
   FixedCost,
+  FixedCostKind,
   RolloverRule,
   SubBucket,
   Wallet,
@@ -78,6 +79,15 @@ const ROLLOVER_LABELS: Record<RolloverRule, { title: string; desc: string }> = {
   },
 };
 
+const SUBSCRIPTION_PRESETS = [
+  { name: "Spotify", amount: 54_990 },
+  { name: "Netflix", amount: 120_000 },
+  { name: "YouTube Premium", amount: 69_000 },
+  { name: "iCloud+", amount: 45_000 },
+  { name: "ChatGPT", amount: 320_000 },
+  { name: "Gym", amount: 350_000 },
+];
+
 export function BucketsView({
   settings,
   summary,
@@ -100,11 +110,14 @@ export function BucketsView({
   const [bucketColor, setBucketColor] = useState<BucketColorKey>("emerald");
   const [bucketRule, setBucketRule] = useState<RolloverRule>("reset");
   const [bucketIsSavings, setBucketIsSavings] = useState(false);
+  const [bucketDailyLimitEnabled, setBucketDailyLimitEnabled] = useState(false);
+  const [bucketDailyLimitRaw, setBucketDailyLimitRaw] = useState("");
   const [subDrafts, setSubDrafts] = useState<SubDraft[]>([]);
   const [pickingSubIconIdx, setPickingSubIconIdx] = useState<number | null>(null);
 
   const [fixedSheetOpen, setFixedSheetOpen] = useState(false);
   const [editingFixed, setEditingFixed] = useState<FixedCost | null>(null);
+  const [fixedKind, setFixedKind] = useState<FixedCostKind>("bill");
   const [fixedName, setFixedName] = useState("");
   const [fixedAmountRaw, setFixedAmountRaw] = useState("");
   const [fixedDueDay, setFixedDueDay] = useState(1);
@@ -243,6 +256,8 @@ export function BucketsView({
       setBucketColor("violet");
       setBucketRule("reset");
       setBucketIsSavings(false);
+      setBucketDailyLimitEnabled(false);
+      setBucketDailyLimitRaw("");
       setSubDrafts([]);
     } else {
       setBucketName(target.name);
@@ -250,6 +265,10 @@ export function BucketsView({
       setBucketColor(target.color);
       setBucketRule(target.rolloverRule);
       setBucketIsSavings(target.isSavingsBucket);
+      const hasDaily =
+        typeof target.dailyLimit === "number" && target.dailyLimit > 0;
+      setBucketDailyLimitEnabled(hasDaily);
+      setBucketDailyLimitRaw(hasDaily ? String(target.dailyLimit) : "");
       setSubDrafts(
         subBuckets
           .filter((s) => s.bucketId === target.id)
@@ -268,6 +287,7 @@ export function BucketsView({
     if (!bucketName.trim()) return;
     const isNew = editingBucket === "new";
     const cleanedSubs = subDrafts.filter((s) => s.name.trim().length > 0);
+    const parsedDaily = parseIDRInput(bucketDailyLimitRaw);
 
     await upsertBucket(
       {
@@ -279,6 +299,8 @@ export function BucketsView({
         rolloverRule: bucketRule,
         carryOverBalance: isNew ? 0 : editingBucket?.carryOverBalance ?? 0,
         isSavingsBucket: bucketIsSavings,
+        dailyLimit:
+          bucketDailyLimitEnabled && parsedDaily > 0 ? parsedDaily : null,
         sortOrder: isNew ? activeBuckets.length : editingBucket?.sortOrder ?? 0,
         archived: false,
       },
@@ -300,15 +322,20 @@ export function BucketsView({
     onNotify("Bucket archived and percentage rebalanced");
   };
 
-  const openFixedEditor = (item?: FixedCost) => {
+  const openFixedEditor = (
+    item?: FixedCost,
+    defaultKind: FixedCostKind = "bill"
+  ) => {
     if (item) {
       setEditingFixed(item);
+      setFixedKind(item.kind ?? "bill");
       setFixedName(item.name);
       setFixedAmountRaw(String(item.amount));
       setFixedDueDay(item.dueDay);
       setFixedWalletId(item.walletId);
     } else {
       setEditingFixed(null);
+      setFixedKind(defaultKind);
       setFixedName("");
       setFixedAmountRaw("");
       setFixedDueDay(1);
@@ -326,10 +353,15 @@ export function BucketsView({
       amount,
       dueDay: fixedDueDay,
       walletId: fixedWalletId,
+      kind: fixedKind,
       active: editingFixed?.active ?? true,
     });
     setFixedSheetOpen(false);
-    onNotify("Fixed monthly cost saved");
+    onNotify(
+      fixedKind === "subscription"
+        ? "Monthly subscription saved"
+        : "Fixed monthly bill saved"
+    );
   };
 
   const handleApplyRollover = async () => {
@@ -621,73 +653,133 @@ export function BucketsView({
           </Switch.Root>
         </div>
 
-        <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs tabular-nums">
-          <span className="text-muted">
-            Gross {formatIDR(summary.grossAllowance, { compact: true, masked })} - Fixed{" "}
-            {formatIDR(summary.fixedTotal, { compact: true, masked })}
-          </span>
-          <span className="font-semibold text-primary">
-            = {formatIDR(summary.distributableAllowance, { compact: true, masked })}
-          </span>
+        <div className="space-y-2 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs tabular-nums">
+          <div className="flex items-center justify-between">
+            <span className="text-muted">
+              Gross {formatIDR(summary.grossAllowance, { compact: true, masked })} - Fixed{" "}
+              {formatIDR(summary.fixedTotal, { compact: true, masked })}
+            </span>
+            <span className="font-semibold text-primary">
+              = {formatIDR(summary.distributableAllowance, { compact: true, masked })}
+            </span>
+          </div>
+          {fixedCosts.some((f) => f.active && f.kind === "subscription") && (
+            <div className="flex items-center justify-between border-t border-border/70 pt-1.5 text-[11px] text-muted">
+              <span>
+                Bills:{" "}
+                {formatIDR(
+                  fixedCosts
+                    .filter((f) => f.active && (f.kind ?? "bill") === "bill")
+                    .reduce((s, f) => s + f.amount, 0),
+                  { compact: true, masked }
+                )}
+              </span>
+              <span className="text-info font-medium">
+                Subscriptions:{" "}
+                {formatIDR(
+                  fixedCosts
+                    .filter((f) => f.active && f.kind === "subscription")
+                    .reduce((s, f) => s + f.amount, 0),
+                  { compact: true, masked }
+                )}
+              </span>
+            </div>
+          )}
         </div>
 
         {fixedCosts.length === 0 ? (
           <p className="py-2 text-center text-xs text-muted">
-            No fixed monthly bills added yet.
+            No fixed bills or subscriptions added yet.
           </p>
         ) : (
           <div className="space-y-2">
-            {fixedCosts.map((fc) => (
-              <div
-                key={fc.id}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface-high px-3 py-2.5"
-              >
-                <button
-                  type="button"
-                  onClick={() => openFixedEditor(fc)}
-                  className="min-w-0 flex-1 text-left cursor-pointer"
+            {fixedCosts.map((fc) => {
+              const isSub = fc.kind === "subscription";
+              return (
+                <div
+                  key={fc.id}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface-high px-3 py-2.5"
                 >
-                  <p className="truncate text-sm font-medium text-foreground">{fc.name}</p>
-                  <p className="text-xs text-muted tabular-nums">
-                    {formatIDR(fc.amount, { masked })} · Due day {fc.dueDay}
-                  </p>
-                </button>
-                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => toggleFixedCost(fc.id)}
-                    className={cn(
-                      "rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
-                      fc.active
-                        ? "bg-primary/15 text-primary"
-                        : "bg-surface text-muted"
-                    )}
+                    onClick={() => openFixedEditor(fc)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer"
                   >
-                    {fc.active ? "Active" : "Paused"}
+                    <div
+                      className={cn(
+                        "flex size-8 shrink-0 items-center justify-center rounded-xl",
+                        isSub
+                          ? "bg-info/15 text-info"
+                          : "bg-surface text-muted"
+                      )}
+                    >
+                      <Icon
+                        name={isSub ? "subscriptions" : "receipt_long"}
+                        size={16}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {fc.name}
+                        </p>
+                        {isSub && (
+                          <span className="shrink-0 rounded-full bg-info/15 px-1.5 py-0.5 text-[10px] font-semibold text-info">
+                            Sub
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted tabular-nums">
+                        {formatIDR(fc.amount, { masked })} · Due day {fc.dueDay}
+                      </p>
+                    </div>
                   </button>
-                  <button
-                    type="button"
-                    aria-label={`Delete ${fc.name}`}
-                    onClick={() => deleteFixedCost(fc.id)}
-                    className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-danger cursor-pointer"
-                  >
-                    <Icon name="delete" size={16} />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleFixedCost(fc.id)}
+                      className={cn(
+                        "rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
+                        fc.active
+                          ? "bg-primary/15 text-primary"
+                          : "bg-surface text-muted"
+                      )}
+                    >
+                      {fc.active ? "Active" : "Paused"}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${fc.name}`}
+                      onClick={() => deleteFixedCost(fc.id)}
+                      className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-danger cursor-pointer"
+                    >
+                      <Icon name="delete" size={16} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
 
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full"
-          onClick={() => openFixedEditor()}
-        >
-          <Icon name="add" size={16} />
-          <span>Add Fixed Monthly Cost</span>
-        </Button>
+        <div className="grid grid-cols-2 gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => openFixedEditor(undefined, "bill")}
+          >
+            <Icon name="add" size={16} />
+            <span>Add Bill</span>
+          </Button>
+          <Button
+            variant="tonal"
+            size="sm"
+            onClick={() => openFixedEditor(undefined, "subscription")}
+          >
+            <Icon name="subscriptions" size={16} />
+            <span>Add Subscription</span>
+          </Button>
+        </div>
       </Card>
 
       {/* Cycle Rollover Action Card */}
@@ -791,7 +883,7 @@ export function BucketsView({
           <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-3">
             <div>
               <p className="text-sm font-medium text-foreground">Savings Destination</p>
-              <p className="text-xs text-muted">Receives swept funds & excluded from daily spend</p>
+              <p className="text-xs text-muted">Receives swept funds &amp; excluded from daily spend</p>
             </div>
             <Switch.Root
               checked={bucketIsSavings}
@@ -800,6 +892,55 @@ export function BucketsView({
             >
               <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
             </Switch.Root>
+          </div>
+
+          {/* Daily Spending Limit Toggle */}
+          <div className="space-y-3 rounded-2xl border border-border bg-surface-high px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  Daily Spending Limit
+                </p>
+                <p className="text-xs text-muted">
+                  Flag days &amp; monitor habit when spend exceeds daily cap
+                </p>
+              </div>
+              <Switch.Root
+                checked={bucketDailyLimitEnabled}
+                onCheckedChange={setBucketDailyLimitEnabled}
+                className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+              >
+                <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+              </Switch.Root>
+            </div>
+
+            {bucketDailyLimitEnabled && (
+              <div className="space-y-1.5 border-t border-border/70 pt-2.5">
+                <div className="flex items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 focus-within:border-primary">
+                  <span className="text-xs font-semibold text-muted">Rp</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={bucketDailyLimitRaw}
+                    onChange={(e) => setBucketDailyLimitRaw(e.target.value)}
+                    placeholder="e.g., 50000"
+                    className="w-full bg-transparent text-sm font-bold text-foreground tabular-nums outline-none"
+                  />
+                  <span className="text-xs text-muted">/day</span>
+                </div>
+                {parseIDRInput(bucketDailyLimitRaw) > 0 && (
+                  <p className="text-[11px] text-primary tabular-nums">
+                    30-day equivalent:{" "}
+                    {formatIDR(parseIDRInput(bucketDailyLimitRaw) * 30, {
+                      compact: true,
+                    })}
+                    {summary.distributableAllowance > 0
+                      ? ` (${Math.round(((parseIDRInput(bucketDailyLimitRaw) * 30) / summary.distributableAllowance) * 1000) / 10}% of allowance)`
+                      : ""}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Nested Sub-Buckets */}
@@ -913,22 +1054,80 @@ export function BucketsView({
         </div>
       </Sheet>
 
-      {/* Fixed Cost Sheet */}
+      {/* Fixed Cost / Subscription Sheet */}
       <Sheet
         open={fixedSheetOpen}
         onOpenChange={setFixedSheetOpen}
-        title={editingFixed ? "Edit Fixed Cost" : "Add Fixed Monthly Cost"}
+        title={
+          editingFixed
+            ? fixedKind === "subscription"
+              ? "Edit Subscription"
+              : "Edit Fixed Bill"
+            : fixedKind === "subscription"
+              ? "Add Subscription"
+              : "Add Fixed Bill"
+        }
       >
         <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-surface-high p-1">
+            {(
+              [
+                { id: "bill", label: "Fixed Bill", icon: "receipt_long" },
+                { id: "subscription", label: "Subscription", icon: "subscriptions" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setFixedKind(opt.id)}
+                className={cn(
+                  "flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold transition-colors cursor-pointer",
+                  fixedKind === opt.id
+                    ? "bg-surface text-foreground shadow-xs"
+                    : "text-muted hover:text-foreground"
+                )}
+              >
+                <Icon
+                  name={opt.icon}
+                  size={15}
+                  className={fixedKind === opt.id ? "text-primary" : "text-muted"}
+                />
+                <span>{opt.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {fixedKind === "subscription" && !editingFixed && (
+            <div className="flex flex-wrap gap-1.5">
+              {SUBSCRIPTION_PRESETS.map((p) => (
+                <button
+                  key={p.name}
+                  type="button"
+                  onClick={() => {
+                    setFixedName(p.name);
+                    setFixedAmountRaw(String(p.amount));
+                  }}
+                  className="rounded-full border border-border bg-surface-high px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-info/50 cursor-pointer"
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <label className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Bill / Commitment Name
+              {fixedKind === "subscription" ? "Service Name" : "Bill / Commitment Name"}
             </label>
             <input
               type="text"
               value={fixedName}
               onChange={(e) => setFixedName(e.target.value)}
-              placeholder="e.g., Internet, Kosan, Phone Plan"
+              placeholder={
+                fixedKind === "subscription"
+                  ? "e.g., Spotify, Netflix, iCloud+"
+                  : "e.g., Internet, Kosan, Phone Plan"
+              }
               className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-primary"
             />
           </div>

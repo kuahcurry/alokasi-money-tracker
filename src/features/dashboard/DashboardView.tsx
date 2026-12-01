@@ -99,7 +99,7 @@ export function DashboardView({
             type="button"
             onClick={() => togglePrivacyBlur()}
             aria-label={masked ? "Show balances" : "Hide balances"}
-            className="inline-flex size-10 items-center justify-center rounded-full border border-border bg-surface text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
+            className="inline-flex size-10 items-center justify-center rounded-full border border-foreground/10 bg-surface/75 backdrop-blur-xs text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
           >
             <Icon name={masked ? "visibility_off" : "visibility"} size={20} />
           </button>
@@ -107,7 +107,7 @@ export function DashboardView({
             type="button"
             onClick={() => onNavigateTab("settings")}
             aria-label="Open settings"
-            className="inline-flex size-10 items-center justify-center rounded-full border border-border bg-surface text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
+            className="inline-flex size-10 items-center justify-center rounded-full border border-foreground/10 bg-surface/75 backdrop-blur-xs text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
           >
             <Icon name="settings" size={20} />
           </button>
@@ -157,7 +157,7 @@ export function DashboardView({
       )}
 
       {/* Hero Allowance Card */}
-      <Card className="space-y-4 p-5">
+      <Card className="glass-hero space-y-4 p-5">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-muted">
@@ -367,41 +367,62 @@ export function DashboardView({
                     </div>
                   </div>
 
-                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-foreground/10 pt-2 text-xs tabular-nums">
-                    <p className="min-w-0 truncate text-muted">
-                      {formatIDR(stat.spent, { compact: true, masked })} spent of{" "}
-                      {formatIDR(stat.available, { compact: true, masked })}
-                      {stat.transfersNet !== 0 && (
+                  <div className="mt-3 space-y-1 border-t border-foreground/10 pt-2 text-xs tabular-nums">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="min-w-0 truncate text-muted">
+                        {formatIDR(stat.spent, { compact: true, masked })} spent of{" "}
+                        {formatIDR(stat.available, { compact: true, masked })}
+                        {stat.transfersNet !== 0 && (
+                          <span
+                            className={cn(
+                              "font-medium",
+                              stat.transfersNet > 0 ? "text-primary" : "text-warning"
+                            )}
+                          >
+                            {" "}
+                            · Moved{" "}
+                            {formatIDR(stat.transfersNet, {
+                              compact: true,
+                              signed: true,
+                              masked,
+                            })}
+                          </span>
+                        )}
+                      </p>
+                      <span
+                        className={cn(
+                          "shrink-0 whitespace-nowrap font-semibold",
+                          stat.status === "over"
+                            ? "text-danger"
+                            : stat.status === "warn90" || stat.status === "warn75"
+                              ? "text-warning"
+                              : "text-muted"
+                        )}
+                      >
+                        {stat.status === "over"
+                          ? `${Math.round(stat.spentPct)}% · Over`
+                          : `${Math.round(stat.spentPct)}% used`}
+                      </span>
+                    </div>
+
+                    {stat.dailyLimit !== null && (
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-muted">Daily cap</span>
                         <span
                           className={cn(
-                            "font-medium",
-                            stat.transfersNet > 0 ? "text-primary" : "text-warning"
+                            "whitespace-nowrap font-semibold",
+                            stat.isOverDailyLimit
+                              ? "text-danger"
+                              : (stat.todayLimitPct ?? 0) >= 80
+                                ? "text-warning"
+                                : "text-primary"
                           )}
                         >
-                          {" "}
-                          · Moved{" "}
-                          {formatIDR(stat.transfersNet, {
-                            compact: true,
-                            signed: true,
-                            masked,
-                          })}
+                          Today {formatIDR(stat.todaySpent, { compact: true, masked })} /{" "}
+                          {formatIDR(stat.dailyLimit, { compact: true, masked })}
                         </span>
-                      )}
-                    </p>
-                    <span
-                      className={cn(
-                        "shrink-0 whitespace-nowrap font-semibold",
-                        stat.status === "over"
-                          ? "text-danger"
-                          : stat.status === "warn90" || stat.status === "warn75"
-                            ? "text-warning"
-                            : "text-muted"
-                      )}
-                    >
-                      {stat.status === "over"
-                        ? `${Math.round(stat.spentPct)}% · Over`
-                        : `${Math.round(stat.spentPct)}% used`}
-                    </span>
+                      </div>
+                    )}
                   </div>
                 </div>
               </button>

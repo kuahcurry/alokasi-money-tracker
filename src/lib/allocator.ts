@@ -7,6 +7,7 @@ import type {
   Wallet,
 } from "@/db/types";
 import type { CycleWindow } from "./cycle";
+import { getTodayISO } from "./utils";
 
 export type BucketHealthStatus = "ok" | "warn75" | "warn90" | "over";
 
@@ -30,6 +31,12 @@ export interface BucketStat {
   spentPct: number;
   burnRateDelta: number;
   safePerDay: number;
+  todaySpent: number;
+  dailyLimit: number | null;
+  todayLimitPct: number | null;
+  isOverDailyLimit: boolean;
+  dailyLimitBreachDays: number;
+  avgDailySpent: number;
   status: BucketHealthStatus;
   subBuckets: SubBucketStat[];
 }
@@ -256,6 +263,13 @@ export function computeCycleSummary(params: {
   const transfersByBucket: Record<string, number> = {};
   const spentByBucket: Record<string, number> = {};
   const spentBySubBucket: Record<string, number> = {};
+  const spendByBucketDay: Record<string, Map<string, number>> = {};
+  const todayISO = getTodayISO();
+
+  const addDaySpend = (bId: string, date: string, amt: number) => {
+    if (!spendByBucketDay[bId]) spendByBucketDay[bId] = new Map();
+    spendByBucketDay[bId].set(date, (spendByBucketDay[bId].get(date) ?? 0) + amt);
+  };
 
   for (const b of activeBuckets) {
     extraByBucket[b.id] = 0;
@@ -273,6 +287,7 @@ export function computeCycleSummary(params: {
         for (const split of tx.splits) {
           const splitAmt = Math.max(0, Math.round(split.amount));
           spentByBucket[split.bucketId] = (spentByBucket[split.bucketId] ?? 0) + splitAmt;
+          addDaySpend(split.bucketId, tx.date, splitAmt);
           if (split.subBucketId) {
             spentBySubBucket[split.subBucketId] =
               (spentBySubBucket[split.subBucketId] ?? 0) + splitAmt;
@@ -280,6 +295,7 @@ export function computeCycleSummary(params: {
         }
       } else if (tx.bucketId) {
         spentByBucket[tx.bucketId] = (spentByBucket[tx.bucketId] ?? 0) + txAmount;
+        addDaySpend(tx.bucketId, tx.date, txAmount);
         if (tx.subBucketId) {
           spentBySubBucket[tx.subBucketId] =
             (spentBySubBucket[tx.subBucketId] ?? 0) + txAmount;
@@ -326,6 +342,25 @@ export function computeCycleSummary(params: {
     const safePerDay =
       remaining > 0 ? Math.floor(remaining / Math.max(1, cycle.daysRemaining)) : 0;
 
+    const dayMap = spendByBucketDay[bucket.id];
+    const todaySpent = dayMap?.get(todayISO) ?? 0;
+    const dailyLimit =
+      typeof bucket.dailyLimit === "number" && bucket.dailyLimit > 0
+        ? Math.round(bucket.dailyLimit)
+        : null;
+    const todayLimitPct =
+      dailyLimit !== null
+        ? Math.round((todaySpent / dailyLimit) * 1000) / 10
+        : null;
+    const isOverDailyLimit = dailyLimit !== null && todaySpent > dailyLimit;
+    let dailyLimitBreachDays = 0;
+    if (dailyLimit !== null && dayMap) {
+      for (const dayAmt of dayMap.values()) {
+        if (dayAmt > dailyLimit) dailyLimitBreachDays += 1;
+      }
+    }
+    const avgDailySpent = Math.round(spent / Math.max(1, cycle.daysElapsed));
+
     let status: BucketHealthStatus = "ok";
     if (remaining < 0 || spentPct >= 100) {
       status = "over";
@@ -371,6 +406,12 @@ export function computeCycleSummary(params: {
       spentPct,
       burnRateDelta,
       safePerDay,
+      todaySpent,
+      dailyLimit,
+      todayLimitPct,
+      isOverDailyLimit,
+      dailyLimitBreachDays,
+      avgDailySpent,
       status,
       subBuckets: subStats,
     };

@@ -581,6 +581,19 @@ export interface HealthPillars {
   habitScore: number; // max 20
 }
 
+export interface DailyLimitInsight {
+  bucketId: string;
+  name: string;
+  icon: string;
+  color: BucketColorKey;
+  dailyLimit: number;
+  todaySpent: number;
+  avgDailySpent: number;
+  breachDays: number;
+  elapsedDays: number;
+  compliancePct: number;
+}
+
 export interface FinancialHealthReport {
   score: number;
   grade: "A+" | "A" | "B" | "C" | "D";
@@ -589,6 +602,7 @@ export interface FinancialHealthReport {
   weekdayProfile: WeekdayProfile;
   subLeaderboard: SubBucketLeader[];
   txMetrics: TransactionMetrics;
+  dailyLimits: DailyLimitInsight[];
   conclusions: string[];
 }
 
@@ -707,6 +721,38 @@ export function computeFinancialHealthReport(
     }
   }
 
+  const elapsedDays = Math.max(1, summary.cycle.daysElapsed);
+  const dailyLimits: DailyLimitInsight[] = summary.bucketStats
+    .filter((s) => s.dailyLimit !== null)
+    .map((s) => {
+      const cap = s.dailyLimit!;
+      const withinDays = Math.max(0, elapsedDays - s.dailyLimitBreachDays);
+      return {
+        bucketId: s.bucket.id,
+        name: s.bucket.name,
+        icon: s.bucket.icon,
+        color: s.bucket.color,
+        dailyLimit: cap,
+        todaySpent: s.todaySpent,
+        avgDailySpent: s.avgDailySpent,
+        breachDays: s.dailyLimitBreachDays,
+        elapsedDays,
+        compliancePct: Math.round((withinDays / elapsedDays) * 100),
+      };
+    });
+
+  for (const dl of dailyLimits) {
+    if (dl.breachDays === 0) {
+      conclusions.push(
+        `${dl.name} daily cap (${formatIDR(dl.dailyLimit, { compact: true })}/d) held on all ${dl.elapsedDays} elapsed days (avg ${formatIDR(dl.avgDailySpent, { compact: true })}/d).`
+      );
+    } else {
+      conclusions.push(
+        `${dl.name} exceeded its ${formatIDR(dl.dailyLimit, { compact: true })}/d cap on ${dl.breachDays} day${dl.breachDays > 1 ? "s" : ""} (avg ${formatIDR(dl.avgDailySpent, { compact: true })}/d).`
+      );
+    }
+  }
+
   return {
     score,
     grade,
@@ -720,6 +766,7 @@ export function computeFinancialHealthReport(
     weekdayProfile,
     subLeaderboard,
     txMetrics,
+    dailyLimits,
     conclusions,
   };
 }

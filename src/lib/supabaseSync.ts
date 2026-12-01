@@ -1,3 +1,5 @@
+import { sanitizeBackupJson } from "./gistSync";
+
 export const SUPABASE_SCHEMA_SQL = `create table if not exists public.alokasi_snapshots (
   user_id uuid primary key references auth.users(id) on delete cascade,
   payload jsonb not null,
@@ -171,7 +173,7 @@ export async function pushSnapshotToSupabase(
   fetchImpl: FetchFn = fetch
 ): Promise<void> {
   const base = cleanBaseUrl(target.url);
-  const parsedPayload = JSON.parse(payloadJson) as unknown;
+  const parsedPayload = JSON.parse(sanitizeBackupJson(payloadJson)) as unknown;
 
   const res = await fetchImpl(
     `${base}/rest/v1/alokasi_snapshots?on_conflict=user_id`,

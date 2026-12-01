@@ -28,7 +28,7 @@ export function Sheet({
         <Dialog.Overlay className="sheet-overlay fixed inset-0 z-50 bg-black/75 backdrop-blur-xs" />
         <Dialog.Content
           className={cn(
-            "sheet-content fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-[28px] border-t border-x border-border bg-surface-low text-foreground shadow-2xl outline-none",
+            "sheet-content glass-sheet fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-[28px] text-foreground outline-none",
             className
           )}
         >
