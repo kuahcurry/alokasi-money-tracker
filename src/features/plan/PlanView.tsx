@@ -1,0 +1,1011 @@
+import { useMemo, useState } from "react";
+import * as Tabs from "@radix-ui/react-tabs";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Icon } from "@/components/ui/Icon";
+import { ProgressBar } from "@/components/ui/ProgressBar";
+import { Sheet } from "@/components/ui/Sheet";
+import {
+  addWishlistItem,
+  contributeToGoal,
+  deleteIOU,
+  deleteRecurringRule,
+  deleteSavingsGoal,
+  deleteWishlistItem,
+  logRecurringRuleNow,
+  resolveWishlistItem,
+  toggleNoSpendDay,
+  toggleRecurringRule,
+  toggleSettleIOU,
+  upsertIOU,
+  upsertRecurringRule,
+  upsertSavingsGoal,
+} from "@/db/actions";
+import type {
+  AppSettings,
+  Bucket,
+  IOURecord,
+  NoSpendDay,
+  RecurringRule,
+  SavingsGoal,
+  Transaction,
+  Wallet,
+  WishlistItem,
+} from "@/db/types";
+import type { CycleSummary } from "@/lib/allocator";
+import {
+  computeDisciplineStreaks,
+  computeGoalProjection,
+} from "@/lib/analytics";
+import { formatIDR, parseIDRInput } from "@/lib/currency";
+import { BUCKET_COLOR_LIST, BUCKET_COLOR_TOKENS, type BucketColorKey } from "@/lib/tokens";
+import { cn, formatShortDate, getTodayISO } from "@/lib/utils";
+
+interface PlanViewProps {
+  settings: AppSettings;
+  summary: CycleSummary;
+  activeBuckets: Bucket[];
+  wallets: Wallet[];
+  allTransactions: Transaction[];
+  recurringRules: RecurringRule[];
+  dueRecurringRules: RecurringRule[];
+  savingsGoals: SavingsGoal[];
+  wishlistItems: WishlistItem[];
+  ious: IOURecord[];
+  noSpendDays: NoSpendDay[];
+  initialSubTab?: "goals" | "cooldown" | "ious" | "recurring";
+  onNotify: (msg: string) => void;
+}
+
+const COOLDOWN_CHOICES = [
+  { hours: 24, label: "24h" },
+  { hours: 48, label: "48h" },
+  { hours: 72, label: "3 days" },
+  { hours: 168, label: "7 days" },
+];
+
+export function PlanView({
+  settings,
+  summary,
+  activeBuckets,
+  wallets,
+  allTransactions,
+  recurringRules,
+  dueRecurringRules,
+  savingsGoals,
+  wishlistItems,
+  ious,
+  noSpendDays,
+  initialSubTab = "goals",
+  onNotify,
+}: PlanViewProps) {
+  const masked = settings.privacyBlur;
+  const [subTab, setSubTab] = useState<"goals" | "cooldown" | "ious" | "recurring">(
+    initialSubTab
+  );
+
+  // Goal sheets
+  const [goalSheetOpen, setGoalSheetOpen] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
+  const [goalName, setGoalName] = useState("");
+  const [goalTargetRaw, setGoalTargetRaw] = useState("");
+  const [goalCurrentRaw, setGoalCurrentRaw] = useState("0");
+  const [goalDate, setGoalDate] = useState("2027-06-01");
+  const [goalColor, setGoalColor] = useState<BucketColorKey>("emerald");
+
+  const [fundGoal, setFundGoal] = useState<SavingsGoal | null>(null);
+  const [fundAmountRaw, setFundAmountRaw] = useState("");
+
+  // Wishlist sheet
+  const [wishSheetOpen, setWishSheetOpen] = useState(false);
+  const [wishName, setWishName] = useState("");
+  const [wishAmountRaw, setWishAmountRaw] = useState("");
+  const [wishBucketId, setWishBucketId] = useState(
+    activeBuckets.find((b) => !b.isSavingsBucket)?.id ?? activeBuckets[0]?.id ?? ""
+  );
+  const [wishHours, setWishHours] = useState(48);
+  const [wishNote, setWishNote] = useState("");
+
+  // IOU sheet
+  const [iouSheetOpen, setIouSheetOpen] = useState(false);
+  const [iouPerson, setIouPerson] = useState("");
+  const [iouAmountRaw, setIouAmountRaw] = useState("");
+  const [iouDirection, setIouDirection] = useState<"owed_to_me" | "i_owe">(
+    "owed_to_me"
+  );
+  const [iouNote, setIouNote] = useState("");
+
+  // Recurring sheet
+  const [recSheetOpen, setRecSheetOpen] = useState(false);
+  const [editingRec, setEditingRec] = useState<RecurringRule | null>(null);
+  const [recName, setRecName] = useState("");
+  const [recAmountRaw, setRecAmountRaw] = useState("");
+  const [recFreq, setRecFreq] = useState<"monthly" | "weekly">("monthly");
+  const [recDueDay, setRecDueDay] = useState(1);
+  const [recBucketId, setRecBucketId] = useState(activeBuckets[0]?.id ?? "");
+  const [recWalletId, setRecWalletId] = useState(wallets[0]?.id ?? "");
+
+  const streaks = useMemo(
+    () => computeDisciplineStreaks(allTransactions, summary, noSpendDays, new Date()),
+    [allTransactions, summary, noSpendDays]
+  );
+
+  const dueIds = useMemo(
+    () => new Set(dueRecurringRules.map((r) => r.id)),
+    [dueRecurringRules]
+  );
+
+  const bucketMap = useMemo(
+    () => new Map(activeBuckets.map((b) => [b.id, b])),
+    [activeBuckets]
+  );
+
+  const skippedTotal = useMemo(
+    () =>
+      wishlistItems
+        .filter((w) => w.status === "skipped")
+        .reduce((sum, w) => sum + w.amount, 0),
+    [wishlistItems]
+  );
+
+  const iouTotals = useMemo(() => {
+    let owedToMe = 0;
+    let iOwe = 0;
+    for (const item of ious) {
+      if (item.status !== "open") continue;
+      if (item.direction === "owed_to_me") owedToMe += item.amount;
+      else iOwe += item.amount;
+    }
+    return { owedToMe, iOwe };
+  }, [ious]);
+
+  const handleToggleNoSpend = async () => {
+    const marked = await toggleNoSpendDay(getTodayISO());
+    onNotify(marked ? "Today marked as No-Spend day" : "Removed today's No-Spend mark");
+  };
+
+  const openGoalEditor = (goal?: SavingsGoal) => {
+    if (goal) {
+      setEditingGoal(goal);
+      setGoalName(goal.name);
+      setGoalTargetRaw(String(goal.targetAmount));
+      setGoalCurrentRaw(String(goal.currentAmount));
+      setGoalDate(goal.targetDate);
+      setGoalColor(goal.color);
+    } else {
+      setEditingGoal(null);
+      setGoalName("");
+      setGoalTargetRaw("");
+      setGoalCurrentRaw("0");
+      setGoalDate("2027-06-01");
+      setGoalColor("emerald");
+    }
+    setGoalSheetOpen(true);
+  };
+
+  const handleSaveGoal = async () => {
+    const target = parseIDRInput(goalTargetRaw);
+    if (!goalName.trim() || target <= 0) return;
+    await upsertSavingsGoal({
+      id: editingGoal?.id,
+      createdAt: editingGoal?.createdAt,
+      name: goalName.trim(),
+      icon: "flag",
+      color: goalColor,
+      targetAmount: target,
+      currentAmount: parseIDRInput(goalCurrentRaw),
+      targetDate: goalDate,
+      sortOrder: editingGoal?.sortOrder ?? savingsGoals.length,
+    });
+    setGoalSheetOpen(false);
+    onNotify(editingGoal ? "Goal updated" : "Savings goal created");
+  };
+
+  const handleContributeGoal = async () => {
+    if (!fundGoal) return;
+    const amt = parseIDRInput(fundAmountRaw);
+    if (amt <= 0) return;
+    await contributeToGoal(fundGoal.id, amt);
+    setFundGoal(null);
+    setFundAmountRaw("");
+    onNotify(`Added ${formatIDR(amt, { compact: true })} to ${fundGoal.name}`);
+  };
+
+  const handleAddWishlist = async () => {
+    const amt = parseIDRInput(wishAmountRaw);
+    if (!wishName.trim() || amt <= 0 || !wishBucketId) return;
+    await addWishlistItem({
+      name: wishName.trim(),
+      amount: amt,
+      bucketId: wishBucketId,
+      cooldownHours: wishHours,
+      note: wishNote,
+    });
+    setWishName("");
+    setWishAmountRaw("");
+    setWishNote("");
+    setWishSheetOpen(false);
+    onNotify("Added to cooldown wishlist");
+  };
+
+  const handleSaveIOU = async () => {
+    const amt = parseIDRInput(iouAmountRaw);
+    if (!iouPerson.trim() || amt <= 0) return;
+    await upsertIOU({
+      person: iouPerson.trim(),
+      amount: amt,
+      direction: iouDirection,
+      note: iouNote,
+      date: getTodayISO(),
+      status: "open",
+    });
+    setIouPerson("");
+    setIouAmountRaw("");
+    setIouNote("");
+    setIouSheetOpen(false);
+    onNotify("IOU recorded");
+  };
+
+  const openRecEditor = (rule?: RecurringRule) => {
+    if (rule) {
+      setEditingRec(rule);
+      setRecName(rule.name);
+      setRecAmountRaw(String(rule.amount));
+      setRecFreq(rule.frequency);
+      setRecDueDay(rule.dueDay);
+      setRecBucketId(rule.bucketId);
+      setRecWalletId(rule.walletId);
+    } else {
+      setEditingRec(null);
+      setRecName("");
+      setRecAmountRaw("");
+      setRecFreq("monthly");
+      setRecDueDay(1);
+      setRecBucketId(activeBuckets[0]?.id ?? "");
+      setRecWalletId(wallets[0]?.id ?? "");
+    }
+    setRecSheetOpen(true);
+  };
+
+  const handleSaveRec = async () => {
+    const amt = parseIDRInput(recAmountRaw);
+    if (!recName.trim() || amt <= 0 || !recBucketId || !recWalletId) return;
+    await upsertRecurringRule({
+      id: editingRec?.id,
+      name: recName.trim(),
+      amount: amt,
+      frequency: recFreq,
+      dueDay: recDueDay,
+      bucketId: recBucketId,
+      walletId: recWalletId,
+      icon: "event_repeat",
+      active: editingRec?.active ?? true,
+      lastLoggedCycleKey: editingRec?.lastLoggedCycleKey,
+      lastLoggedDate: editingRec?.lastLoggedDate,
+    });
+    setRecSheetOpen(false);
+    onNotify("Recurring rule saved");
+  };
+
+  const nowMs = Date.now();
+
+  return (
+    <div className="space-y-5 pb-4">
+      <header className="pt-1">
+        <h1 className="text-xl font-bold tracking-tight text-foreground">
+          Discipline & Plan
+        </h1>
+        <p className="text-xs text-muted">
+          Goals, impulse cooldown, IOUs & recurring bills
+        </p>
+      </header>
+
+      {/* D3: Streaks & No-Spend Scorecard */}
+      <Card className="flex items-center justify-between gap-3 p-4">
+        <div className="flex items-center gap-4">
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted">
+              Pace Streak
+            </p>
+            <p className="mt-0.5 text-lg font-bold text-primary tabular-nums">
+              {streaks.underBudgetStreak}d
+            </p>
+          </div>
+          <div className="h-8 w-px bg-border" />
+          <div>
+            <p className="text-[11px] font-medium uppercase tracking-wider text-muted">
+              No-Spend
+            </p>
+            <p className="mt-0.5 text-lg font-bold text-foreground tabular-nums">
+              {streaks.noSpendCountThisCycle}d
+            </p>
+          </div>
+        </div>
+
+        <Button
+          variant={streaks.isTodayNoSpend ? "primary" : "tonal"}
+          size="sm"
+          onClick={handleToggleNoSpend}
+        >
+          <Icon
+            name={streaks.isTodayNoSpend ? "check_circle" : "do_not_disturb_on"}
+            size={16}
+            filled={streaks.isTodayNoSpend}
+          />
+          <span>{streaks.isTodayNoSpend ? "No-Spend Today" : "Mark No-Spend"}</span>
+        </Button>
+      </Card>
+
+      <Tabs.Root
+        value={subTab}
+        onValueChange={(v) =>
+          setSubTab(v as "goals" | "cooldown" | "ious" | "recurring")
+        }
+        className="space-y-4"
+      >
+        <Tabs.List className="grid grid-cols-4 gap-1 rounded-2xl border border-border bg-surface p-1">
+          {[
+            { id: "goals", label: "Goals" },
+            { id: "cooldown", label: "Wishlist" },
+            { id: "ious", label: "IOUs" },
+            {
+              id: "recurring",
+              label:
+                dueRecurringRules.length > 0
+                  ? `Bills (${dueRecurringRules.length})`
+                  : "Bills",
+            },
+          ].map((item) => (
+            <Tabs.Trigger
+              key={item.id}
+              value={item.id}
+              className="rounded-xl py-2 text-xs font-semibold text-muted transition-colors data-[state=active]:bg-surface-high data-[state=active]:text-foreground cursor-pointer"
+            >
+              {item.label}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+
+        {/* D2: Savings Goals */}
+        <Tabs.Content value="goals" className="space-y-3 outline-none">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+              Sinking Funds & Goals
+            </span>
+            <Button variant="tonal" size="sm" onClick={() => openGoalEditor()}>
+              <Icon name="add" size={16} />
+              <span>New Goal</span>
+            </Button>
+          </div>
+
+          {savingsGoals.length === 0 ? (
+            <Card className="py-10 text-center text-xs text-muted">
+              Create a savings goal (e.g., Emergency Fund, New Phone, Travel).
+            </Card>
+          ) : (
+            <div className="space-y-2.5">
+              {savingsGoals.map((goal) => {
+                const proj = computeGoalProjection(goal);
+                const token = BUCKET_COLOR_TOKENS[goal.color];
+                return (
+                  <Card key={goal.id} className="space-y-3 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => openGoalEditor(goal)}
+                        className="text-left cursor-pointer"
+                      >
+                        <p className="text-sm font-semibold text-foreground">
+                          {goal.name}
+                        </p>
+                        <p className="text-xs text-muted tabular-nums">
+                          Target {formatIDR(goal.targetAmount, { compact: true, masked })} ·{" "}
+                          {proj.monthsLeft}mo left
+                        </p>
+                      </button>
+                      <Button
+                        variant="tonal"
+                        size="sm"
+                        onClick={() => {
+                          setFundGoal(goal);
+                          setFundAmountRaw("");
+                        }}
+                      >
+                        <Icon name="add" size={15} />
+                        <span>Fund</span>
+                      </Button>
+                    </div>
+
+                    <ProgressBar
+                      valuePct={proj.progressPct}
+                      barClassName={token.bgSolid}
+                    />
+
+                    <div className="flex items-center justify-between text-xs tabular-nums">
+                      <span className="font-semibold text-foreground">
+                        {formatIDR(goal.currentAmount, { masked })} ({proj.progressPct}%)
+                      </span>
+                      <span className="text-muted">
+                        {proj.recommendedPerMonth > 0
+                          ? `${formatIDR(proj.recommendedPerMonth, { compact: true, masked })}/mo`
+                          : "Goal reached"}
+                      </span>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </Tabs.Content>
+
+        {/* D4: Impulse-Buy Cooldown Wishlist */}
+        <Tabs.Content value="cooldown" className="space-y-3 outline-none">
+          <div className="flex items-center justify-between">
+            <div>
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                Cooldown Queue
+              </span>
+              {skippedTotal > 0 && (
+                <p className="text-[11px] font-medium text-primary tabular-nums">
+                  {formatIDR(skippedTotal, { compact: true, masked })} saved by skipping
+                </p>
+              )}
+            </div>
+            <Button variant="tonal" size="sm" onClick={() => setWishSheetOpen(true)}>
+              <Icon name="hourglass_top" size={16} />
+              <span>Park Item</span>
+            </Button>
+          </div>
+
+          {wishlistItems.filter((w) => w.status === "cooling").length === 0 ? (
+            <Card className="py-10 text-center text-xs text-muted">
+              Park an impulse purchase here for 24h-7d before spending.
+            </Card>
+          ) : (
+            <div className="space-y-2.5">
+              {wishlistItems
+                .filter((w) => w.status === "cooling")
+                .map((item) => {
+                  const hoursLeft = Math.max(
+                    0,
+                    Math.ceil((item.unlockAt - nowMs) / 3_600_000)
+                  );
+                  const unlocked = hoursLeft === 0;
+                  const bucketName =
+                    bucketMap.get(item.bucketId)?.name ?? "Bucket";
+
+                  return (
+                    <Card key={item.id} className="space-y-3 p-4">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold text-foreground">
+                            {item.name}
+                          </p>
+                          <p className="text-xs text-muted tabular-nums">
+                            {formatIDR(item.amount, { masked })} · {bucketName}
+                          </p>
+                        </div>
+                        <span
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums",
+                            unlocked
+                              ? "border-primary/30 bg-primary/15 text-primary"
+                              : "border-warning/30 bg-warning/15 text-warning"
+                          )}
+                        >
+                          {unlocked ? "Unlocked" : `${hoursLeft}h left`}
+                        </span>
+                      </div>
+
+                      <div className="flex gap-2">
+                        <Button
+                          variant="tonal"
+                          size="sm"
+                          className="flex-1"
+                          onClick={async () => {
+                            await resolveWishlistItem(item.id, "skipped");
+                            onNotify(`Skipped ${item.name} and saved!`);
+                          }}
+                        >
+                          <span>Skip & Save</span>
+                        </Button>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="flex-1"
+                          disabled={!unlocked}
+                          onClick={async () => {
+                            await resolveWishlistItem(item.id, "purchased", {
+                              cycleKey: summary.cycle.cycleKey,
+                              walletId: wallets[0]?.id ?? "w_ewallet",
+                              date: getTodayISO(),
+                            });
+                            onNotify(`Logged purchase: ${item.name}`);
+                          }}
+                        >
+                          <span>{unlocked ? "Buy & Log" : "Cooling"}</span>
+                        </Button>
+                        <button
+                          type="button"
+                          aria-label={`Delete ${item.name}`}
+                          onClick={() => deleteWishlistItem(item.id)}
+                          className="inline-flex size-9 items-center justify-center rounded-full text-muted hover:text-danger cursor-pointer"
+                        >
+                          <Icon name="delete" size={16} />
+                        </button>
+                      </div>
+                    </Card>
+                  );
+                })}
+            </div>
+          )}
+        </Tabs.Content>
+
+        {/* D5: IOU / Split-Bill Tracker */}
+        <Tabs.Content value="ious" className="space-y-3 outline-none">
+          <div className="grid grid-cols-2 gap-2.5">
+            <Card className="p-3.5">
+              <p className="text-[11px] text-muted">Owed to Me</p>
+              <p className="mt-0.5 text-base font-bold text-primary tabular-nums">
+                {formatIDR(iouTotals.owedToMe, { compact: true, masked })}
+              </p>
+            </Card>
+            <Card className="p-3.5 text-right">
+              <p className="text-[11px] text-muted">I Owe</p>
+              <p className="mt-0.5 text-base font-bold text-warning tabular-nums">
+                {formatIDR(iouTotals.iOwe, { compact: true, masked })}
+              </p>
+            </Card>
+          </div>
+
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+              IOU Ledger
+            </span>
+            <Button variant="tonal" size="sm" onClick={() => setIouSheetOpen(true)}>
+              <Icon name="add" size={16} />
+              <span>Add IOU</span>
+            </Button>
+          </div>
+
+          {ious.length === 0 ? (
+            <Card className="py-10 text-center text-xs text-muted">
+              Track split bills or money lent to friends without skewing bucket stats.
+            </Card>
+          ) : (
+            <div className="space-y-2">
+              {ious.map((item) => (
+                <Card
+                  key={item.id}
+                  className={cn(
+                    "flex items-center justify-between gap-2 p-3.5",
+                    item.status === "settled" && "opacity-55"
+                  )}
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-foreground">
+                      {item.person}
+                    </p>
+                    <p className="truncate text-xs text-muted tabular-nums">
+                      {item.direction === "owed_to_me" ? "Owes you" : "You owe"} ·{" "}
+                      {formatIDR(item.amount, { masked })} ·{" "}
+                      {formatShortDate(item.date)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant={item.status === "settled" ? "outline" : "tonal"}
+                      size="sm"
+                      onClick={() => toggleSettleIOU(item.id)}
+                    >
+                      <span>{item.status === "settled" ? "Settled" : "Settle"}</span>
+                    </Button>
+                    <button
+                      type="button"
+                      aria-label="Delete IOU"
+                      onClick={() => deleteIOU(item.id)}
+                      className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:text-danger cursor-pointer"
+                    >
+                      <Icon name="delete" size={16} />
+                    </button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+        </Tabs.Content>
+
+        {/* B3: Recurring Bills & Subscriptions */}
+        <Tabs.Content value="recurring" className="space-y-3 outline-none">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+              Scheduled Expenses
+            </span>
+            <Button variant="tonal" size="sm" onClick={() => openRecEditor()}>
+              <Icon name="add" size={16} />
+              <span>Add Bill</span>
+            </Button>
+          </div>
+
+          {recurringRules.length === 0 ? (
+            <Card className="py-10 text-center text-xs text-muted">
+              Add recurring bills or subscriptions for 1-tap logging on their due date.
+            </Card>
+          ) : (
+            <div className="space-y-2.5">
+              {recurringRules.map((rule) => {
+                const isDue = dueIds.has(rule.id);
+                const bucketName = bucketMap.get(rule.bucketId)?.name ?? "Bucket";
+                return (
+                  <Card key={rule.id} className="flex items-center justify-between gap-2 p-3.5">
+                    <button
+                      type="button"
+                      onClick={() => openRecEditor(rule)}
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-sm font-semibold text-foreground">
+                          {rule.name}
+                        </span>
+                        {isDue && (
+                          <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning">
+                            Due
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted tabular-nums">
+                        {formatIDR(rule.amount, { masked })} · {bucketName} ·{" "}
+                        {rule.frequency === "monthly" ? `Day ${rule.dueDay}` : "Weekly"}
+                      </p>
+                    </button>
+
+                    <div className="flex items-center gap-1.5">
+                      {isDue ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          onClick={async () => {
+                            await logRecurringRuleNow(
+                              rule,
+                              summary.cycle.cycleKey,
+                              getTodayISO()
+                            );
+                            onNotify(`Logged ${rule.name}`);
+                          }}
+                        >
+                          <span>Log</span>
+                        </Button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => toggleRecurringRule(rule.id)}
+                          className={cn(
+                            "rounded-full px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
+                            rule.active
+                              ? "bg-primary/15 text-primary"
+                              : "bg-surface-high text-muted"
+                          )}
+                        >
+                          {rule.active ? "Active" : "Paused"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        aria-label={`Delete ${rule.name}`}
+                        onClick={() => deleteRecurringRule(rule.id)}
+                        className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:text-danger cursor-pointer"
+                      >
+                        <Icon name="delete" size={16} />
+                      </button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
+        </Tabs.Content>
+      </Tabs.Root>
+
+      {/* Goal Editor Sheet */}
+      <Sheet
+        open={goalSheetOpen}
+        onOpenChange={setGoalSheetOpen}
+        title={editingGoal ? "Edit Savings Goal" : "New Savings Goal"}
+      >
+        <div className="space-y-4">
+          <input
+            type="text"
+            value={goalName}
+            onChange={(e) => setGoalName(e.target.value)}
+            placeholder="Goal name (e.g., New Phone)"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              inputMode="numeric"
+              value={goalTargetRaw}
+              onChange={(e) => setGoalTargetRaw(e.target.value)}
+              placeholder="Target (e.g., 5jt)"
+              className="rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm tabular-nums outline-none"
+            />
+            <input
+              type="text"
+              inputMode="numeric"
+              value={goalCurrentRaw}
+              onChange={(e) => setGoalCurrentRaw(e.target.value)}
+              placeholder="Saved so far"
+              className="rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm tabular-nums outline-none"
+            />
+          </div>
+          <input
+            type="date"
+            value={goalDate}
+            onChange={(e) => setGoalDate(e.target.value)}
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
+          />
+          <div className="flex flex-wrap gap-2">
+            {BUCKET_COLOR_LIST.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => setGoalColor(c.key)}
+                className={cn(
+                  "flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs cursor-pointer",
+                  goalColor === c.key
+                    ? cn(c.border, c.bgSoft, "text-foreground")
+                    : "border-border bg-surface-high text-muted"
+                )}
+              >
+                <span className={cn("size-2 rounded-full", c.bgSolid)} />
+                <span>{c.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            {editingGoal && (
+              <Button
+                variant="danger"
+                onClick={async () => {
+                  await deleteSavingsGoal(editingGoal.id);
+                  setGoalSheetOpen(false);
+                  onNotify("Goal deleted");
+                }}
+              >
+                <Icon name="delete" size={18} />
+              </Button>
+            )}
+            <Button variant="primary" className="flex-1" onClick={handleSaveGoal}>
+              <span>Save Goal</span>
+            </Button>
+          </div>
+        </div>
+      </Sheet>
+
+      {/* Fund Goal Sheet */}
+      <Sheet
+        open={Boolean(fundGoal)}
+        onOpenChange={(open) => !open && setFundGoal(null)}
+        title={`Fund ${fundGoal?.name ?? "Goal"}`}
+      >
+        <div className="space-y-4">
+          <input
+            type="text"
+            inputMode="numeric"
+            value={fundAmountRaw}
+            onChange={(e) => setFundAmountRaw(e.target.value)}
+            placeholder="Amount (e.g., 250rb)"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-base font-bold tabular-nums outline-none"
+          />
+          <Button variant="primary" className="w-full" onClick={handleContributeGoal}>
+            <span>Add to Goal</span>
+          </Button>
+        </div>
+      </Sheet>
+
+      {/* Wishlist Sheet */}
+      <Sheet
+        open={wishSheetOpen}
+        onOpenChange={setWishSheetOpen}
+        title="Park Impulse Purchase"
+      >
+        <div className="space-y-4">
+          <input
+            type="text"
+            value={wishName}
+            onChange={(e) => setWishName(e.target.value)}
+            placeholder="Item name (e.g., Mechanical Keyboard)"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
+          />
+          <input
+            type="text"
+            inputMode="numeric"
+            value={wishAmountRaw}
+            onChange={(e) => setWishAmountRaw(e.target.value)}
+            placeholder="Price (e.g., 450rb)"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm tabular-nums outline-none"
+          />
+          <select
+            value={wishBucketId}
+            onChange={(e) => setWishBucketId(e.target.value)}
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
+          >
+            {activeBuckets.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          <div className="grid grid-cols-4 gap-2">
+            {COOLDOWN_CHOICES.map((c) => (
+              <button
+                key={c.hours}
+                type="button"
+                onClick={() => setWishHours(c.hours)}
+                className={cn(
+                  "rounded-2xl border py-2 text-xs font-semibold cursor-pointer",
+                  wishHours === c.hours
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-surface-high text-muted"
+                )}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            value={wishNote}
+            onChange={(e) => setWishNote(e.target.value)}
+            placeholder="Why do you want this? (optional)"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
+          />
+          <Button variant="primary" className="w-full" onClick={handleAddWishlist}>
+            <span>Start Cooldown Timer</span>
+          </Button>
+        </div>
+      </Sheet>
+
+      {/* IOU Sheet */}
+      <Sheet open={iouSheetOpen} onOpenChange={setIouSheetOpen} title="Add IOU">
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setIouDirection("owed_to_me")}
+              className={cn(
+                "rounded-2xl border py-2 text-xs font-semibold cursor-pointer",
+                iouDirection === "owed_to_me"
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border bg-surface-high text-muted"
+              )}
+            >
+              Owed to Me
+            </button>
+            <button
+              type="button"
+              onClick={() => setIouDirection("i_owe")}
+              className={cn(
+                "rounded-2xl border py-2 text-xs font-semibold cursor-pointer",
+                iouDirection === "i_owe"
+                  ? "border-warning bg-warning/15 text-warning"
+                  : "border-border bg-surface-high text-muted"
+              )}
+            >
+              I Owe
+            </button>
+          </div>
+          <input
+            type="text"
+            value={iouPerson}
+            onChange={(e) => setIouPerson(e.target.value)}
+            placeholder="Person name"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
+          />
+          <input
+            type="text"
+            inputMode="numeric"
+            value={iouAmountRaw}
+            onChange={(e) => setIouAmountRaw(e.target.value)}
+            placeholder="Amount (e.g., 75rb)"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm tabular-nums outline-none"
+          />
+          <input
+            type="text"
+            value={iouNote}
+            onChange={(e) => setIouNote(e.target.value)}
+            placeholder="Optional note (e.g., Dinner split)"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
+          />
+          <Button variant="primary" className="w-full" onClick={handleSaveIOU}>
+            <span>Save IOU</span>
+          </Button>
+        </div>
+      </Sheet>
+
+      {/* Recurring Rule Sheet */}
+      <Sheet
+        open={recSheetOpen}
+        onOpenChange={setRecSheetOpen}
+        title={editingRec ? "Edit Recurring Bill" : "New Recurring Bill"}
+      >
+        <div className="space-y-4">
+          <input
+            type="text"
+            value={recName}
+            onChange={(e) => setRecName(e.target.value)}
+            placeholder="Name (e.g., Spotify, Gym, Wi-Fi)"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
+          />
+          <input
+            type="text"
+            inputMode="numeric"
+            value={recAmountRaw}
+            onChange={(e) => setRecAmountRaw(e.target.value)}
+            placeholder="Amount (e.g., 54990)"
+            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm tabular-nums outline-none"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            {(["monthly", "weekly"] as const).map((freq) => (
+              <button
+                key={freq}
+                type="button"
+                onClick={() => setRecFreq(freq)}
+                className={cn(
+                  "rounded-2xl border py-2 text-xs font-semibold capitalize cursor-pointer",
+                  recFreq === freq
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-surface-high text-muted"
+                )}
+              >
+                {freq}
+              </button>
+            ))}
+          </div>
+          {recFreq === "monthly" && (
+            <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2">
+              <span className="text-xs text-muted">Due day (1-31)</span>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={recDueDay}
+                onChange={(e) =>
+                  setRecDueDay(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
+                }
+                className="w-14 rounded-xl border border-border bg-surface px-2 py-1 text-center text-xs font-semibold tabular-nums outline-none"
+              />
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              value={recBucketId}
+              onChange={(e) => setRecBucketId(e.target.value)}
+              className="rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs outline-none"
+            >
+              {activeBuckets.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={recWalletId}
+              onChange={(e) => setRecWalletId(e.target.value)}
+              className="rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs outline-none"
+            >
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <Button variant="primary" className="w-full" onClick={handleSaveRec}>
+            <span>Save Recurring Rule</span>
+          </Button>
+        </div>
+      </Sheet>
+    </div>
+  );
+}

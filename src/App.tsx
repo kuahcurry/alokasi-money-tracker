@@ -1,0 +1,336 @@
+import { useEffect, useRef, useState } from "react";
+import { Icon } from "@/components/ui/Icon";
+import type { Transaction } from "@/db/types";
+import { ActivityView } from "@/features/activity/ActivityView";
+import { BucketsView } from "@/features/buckets/BucketsView";
+import { DashboardView } from "@/features/dashboard/DashboardView";
+import { InsightsView } from "@/features/insights/InsightsView";
+import { LockScreen } from "@/features/lock/LockScreen";
+import { OnboardingView } from "@/features/onboarding/OnboardingView";
+import { PlanView } from "@/features/plan/PlanView";
+import { QuickAddSheet } from "@/features/quick-add/QuickAddSheet";
+import { SettingsView } from "@/features/settings/SettingsView";
+import { useAlokasiData } from "@/hooks/useAlokasiData";
+import { cn } from "@/lib/utils";
+
+type NavTab = "home" | "buckets" | "activity" | "insights" | "plan" | "settings";
+type PrimaryNavTab = "home" | "buckets" | "activity" | "insights" | "plan";
+
+const NAV_ITEMS: Array<{ id: PrimaryNavTab; label: string; icon: string }> = [
+  { id: "home", label: "Home", icon: "home" },
+  { id: "buckets", label: "Buckets", icon: "pie_chart" },
+  { id: "activity", label: "Activity", icon: "receipt_long" },
+  { id: "insights", label: "Insights", icon: "insights" },
+  { id: "plan", label: "Plan", icon: "flag" },
+];
+
+export default function App() {
+  const {
+    ready,
+    settings,
+    buckets,
+    activeBuckets,
+    subBuckets,
+    wallets,
+    fixedCosts,
+    templates,
+    allTransactions,
+    cycleTransactions,
+    recurringRules,
+    dueRecurringRules,
+    savingsGoals,
+    wishlistItems,
+    ious,
+    noSpendDays,
+    cycleWindow,
+    summary,
+  } = useAlokasiData();
+
+  const [activeTab, setActiveTab] = useState<NavTab>("home");
+  const [previousTab, setPreviousTab] = useState<PrimaryNavTab>("home");
+  const [planSubTab, setPlanSubTab] = useState<
+    "goals" | "cooldown" | "ious" | "recurring"
+  >("goals");
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddTab, setQuickAddTab] = useState<"expense" | "income" | "transfer">(
+    "expense"
+  );
+  const [quickAddBucketId, setQuickAddBucketId] = useState<string | undefined>(
+    undefined
+  );
+  const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [locked, setLocked] = useState(false);
+  const initialLockCheckedRef = useRef(false);
+  const hiddenAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!ready || !settings) return;
+    if (!initialLockCheckedRef.current) {
+      initialLockCheckedRef.current = true;
+      if (settings.pinHash && settings.pinSalt) {
+        setLocked(true);
+      }
+    }
+  }, [ready, settings]);
+
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (!settings?.pinHash || !settings?.pinSalt) return;
+      const mins = settings.autoLockMinutes ?? 5;
+      if (mins < 0) return;
+
+      if (document.visibilityState === "hidden") {
+        hiddenAtRef.current = Date.now();
+      } else if (document.visibilityState === "visible" && hiddenAtRef.current) {
+        const elapsedMs = Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+        if (elapsedMs >= mins * 60_000) {
+          setLocked(true);
+        }
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, [settings?.pinHash, settings?.pinSalt, settings?.autoLockMinutes]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("action") === "add") {
+      setQuickAddTab("expense");
+      setEditingTx(null);
+      setQuickAddOpen(true);
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const navigateTab = (
+    tab: NavTab,
+    opts?: { planSubTab?: "goals" | "cooldown" | "ious" | "recurring" }
+  ) => {
+    if (tab === "settings" && activeTab !== "settings") {
+      setPreviousTab(activeTab);
+    }
+    if (opts?.planSubTab) {
+      setPlanSubTab(opts.planSubTab);
+    }
+    setActiveTab(tab);
+  };
+
+  const openQuickAdd = (opts?: {
+    tab?: "expense" | "income" | "transfer";
+    bucketId?: string;
+    tx?: Transaction;
+  }) => {
+    setQuickAddTab(opts?.tab ?? "expense");
+    setQuickAddBucketId(opts?.bucketId);
+    setEditingTx(opts?.tx ?? null);
+    setQuickAddOpen(true);
+  };
+
+  if (!ready || !settings || !cycleWindow || !summary) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-canvas text-muted">
+        <div className="flex items-center gap-2 text-sm font-medium">
+          <Icon name="pie_chart" size={20} className="text-primary animate-pulse" />
+          <span>Loading Alokasi...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!settings.onboardingCompleted) {
+    return (
+      <OnboardingView
+        buckets={activeBuckets}
+        onCompleted={() => setToast("Allowance configured")}
+      />
+    );
+  }
+
+  if (locked && settings.pinHash && settings.pinSalt) {
+    return (
+      <LockScreen
+        pinHash={settings.pinHash}
+        pinSalt={settings.pinSalt}
+        biometricCredentialId={settings.biometricCredentialId}
+        onUnlock={() => setLocked(false)}
+      />
+    );
+  }
+
+  const nowMs = Date.now();
+  const hasUnlockedWishlist = wishlistItems.some(
+    (w) => w.status === "cooling" && w.unlockAt <= nowMs
+  );
+  const showPlanBadge = dueRecurringRules.length > 0 || hasUnlockedWishlist;
+
+  return (
+    <div className="relative mx-auto min-h-dvh w-full max-w-md bg-canvas text-foreground">
+      <main className="px-4 pb-28 pt-3">
+        {activeTab === "home" && (
+          <DashboardView
+            settings={settings}
+            summary={summary}
+            buckets={buckets}
+            subBuckets={subBuckets}
+            wallets={wallets}
+            cycleTransactions={cycleTransactions}
+            dueRecurringRules={dueRecurringRules}
+            onOpenQuickAdd={openQuickAdd}
+            onNavigateTab={navigateTab}
+            onNotify={setToast}
+          />
+        )}
+
+        {activeTab === "buckets" && (
+          <BucketsView
+            settings={settings}
+            summary={summary}
+            activeBuckets={activeBuckets}
+            subBuckets={subBuckets}
+            fixedCosts={fixedCosts}
+            wallets={wallets}
+            onNotify={setToast}
+          />
+        )}
+
+        {activeTab === "activity" && (
+          <ActivityView
+            settings={settings}
+            summary={summary}
+            buckets={buckets}
+            subBuckets={subBuckets}
+            wallets={wallets}
+            allTransactions={allTransactions}
+            onEditTransaction={(tx) => openQuickAdd({ tx })}
+          />
+        )}
+
+        {activeTab === "insights" && (
+          <InsightsView
+            settings={settings}
+            summary={summary}
+            cycleTransactions={cycleTransactions}
+            allTransactions={allTransactions}
+            noSpendDays={noSpendDays}
+          />
+        )}
+
+        {activeTab === "plan" && (
+          <PlanView
+            key={planSubTab}
+            settings={settings}
+            summary={summary}
+            activeBuckets={activeBuckets}
+            wallets={wallets}
+            allTransactions={allTransactions}
+            recurringRules={recurringRules}
+            dueRecurringRules={dueRecurringRules}
+            savingsGoals={savingsGoals}
+            wishlistItems={wishlistItems}
+            ious={ious}
+            noSpendDays={noSpendDays}
+            initialSubTab={planSubTab}
+            onNotify={setToast}
+          />
+        )}
+
+        {activeTab === "settings" && (
+          <SettingsView
+            settings={settings}
+            activeBuckets={activeBuckets}
+            wallets={wallets}
+            templates={templates}
+            onBack={() => setActiveTab(previousTab)}
+            onNotify={setToast}
+          />
+        )}
+      </main>
+
+      {/* Toast Feedback */}
+      {toast && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-40 mx-auto flex justify-center px-4 animate-fade-in">
+          <div className="rounded-full border border-border bg-surface-highest px-4 py-2 text-xs font-medium text-foreground shadow-lg">
+            {toast}
+          </div>
+        </div>
+      )}
+
+      {/* Floating Action Button */}
+      <button
+        type="button"
+        aria-label="Quick add transaction"
+        onClick={() => openQuickAdd({ tab: "expense" })}
+        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex size-14 items-center justify-center rounded-2xl bg-primary text-on-primary shadow-lg transition-transform duration-150 hover:opacity-95 active:scale-95 md:right-[calc(50%-13rem)] cursor-pointer"
+      >
+        <Icon name="add" size={26} />
+      </button>
+
+      {/* M3 Bottom Navigation Bar */}
+      <nav
+        aria-label="Primary navigation"
+        className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-md border-t border-border bg-surface-low/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+      >
+        <div className="grid grid-cols-5 px-2 py-1.5">
+          {NAV_ITEMS.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTab(item.id)}
+                className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl cursor-pointer"
+              >
+                <span
+                  className={cn(
+                    "relative flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-150",
+                    active ? "bg-primary/18 text-primary" : "text-muted"
+                  )}
+                >
+                  <Icon name={item.icon} size={20} filled={active} />
+                  {item.id === "plan" && showPlanBadge && (
+                    <span className="absolute right-2 top-1 size-1.5 rounded-full bg-warning" />
+                  )}
+                </span>
+                <span
+                  className={cn(
+                    "text-[11px] font-medium",
+                    active ? "text-foreground" : "text-muted"
+                  )}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Quick-Add Sheet */}
+      <QuickAddSheet
+        open={quickAddOpen}
+        onOpenChange={setQuickAddOpen}
+        initialTab={quickAddTab}
+        initialBucketId={quickAddBucketId}
+        editingTx={editingTx}
+        cycleKey={cycleWindow.cycleKey}
+        settings={settings}
+        activeBuckets={activeBuckets}
+        subBuckets={subBuckets}
+        wallets={wallets}
+        templates={templates}
+        summary={summary}
+        masked={settings.privacyBlur}
+        onSaved={setToast}
+      />
+    </div>
+  );
+}

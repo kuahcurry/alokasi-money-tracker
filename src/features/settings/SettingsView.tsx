@@ -1,0 +1,930 @@
+import { useEffect, useRef, useState } from "react";
+import * as Switch from "@radix-ui/react-switch";
+import { Button } from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { Icon } from "@/components/ui/Icon";
+import { Sheet } from "@/components/ui/Sheet";
+import {
+  deleteTemplate,
+  deleteWallet,
+  exportFullBackupJSON,
+  exportTransactionsCSV,
+  importFullBackupJSON,
+  resetAllData,
+  updateSettings,
+  upsertTemplate,
+  upsertWallet,
+} from "@/db/actions";
+import { DEFAULT_FX_RATES } from "@/db/seed";
+import type {
+  AppSettings,
+  Bucket,
+  CycleType,
+  QuickTemplate,
+  ThemeMode,
+  Wallet,
+} from "@/db/types";
+import { formatIDR, parseIDRInput } from "@/lib/currency";
+import {
+  generateSalt,
+  hashPin,
+  isPlatformBiometricAvailable,
+  registerBiometricCredential,
+} from "@/lib/security";
+import { WALLET_ICONS } from "@/lib/tokens";
+import { cn } from "@/lib/utils";
+
+interface SettingsViewProps {
+  settings: AppSettings;
+  activeBuckets: Bucket[];
+  wallets: Wallet[];
+  templates: QuickTemplate[];
+  onBack?: () => void;
+  onNotify: (msg: string) => void;
+}
+
+function triggerFileDownload(filename: string, content: string, mime: string) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+export function SettingsView({
+  settings,
+  activeBuckets,
+  wallets,
+  templates,
+  onBack,
+  onNotify,
+}: SettingsViewProps) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [allowanceSheetOpen, setAllowanceSheetOpen] = useState(false);
+  const [allowanceDraft, setAllowanceDraft] = useState(String(settings.monthlyAllowance));
+  const [cycleTypeDraft, setCycleTypeDraft] = useState<CycleType>(settings.cycleType);
+  const [paydayDraft, setPaydayDraft] = useState(settings.paydayDay);
+
+  const [walletsSheetOpen, setWalletsSheetOpen] = useState(false);
+  const [walletName, setWalletName] = useState("");
+  const [walletInitialRaw, setWalletInitialRaw] = useState("0");
+  const [walletIcon, setWalletIcon] = useState(WALLET_ICONS[0]);
+
+  const [tplSheetOpen, setTplSheetOpen] = useState(false);
+  const [tplName, setTplName] = useState("");
+  const [tplAmountRaw, setTplAmountRaw] = useState("");
+  const [tplBucketId, setTplBucketId] = useState(activeBuckets[0]?.id ?? "");
+  const [tplWalletId, setTplWalletId] = useState(wallets[0]?.id ?? "");
+
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+
+  // Phase 3: Security, OCR, FX
+  const [securitySheetOpen, setSecuritySheetOpen] = useState(false);
+  const [pinDraft, setPinDraft] = useState("");
+  const [pinConfirm, setPinConfirm] = useState("");
+  const [biometricSupported, setBiometricSupported] = useState(false);
+
+  const [ocrSheetOpen, setOcrSheetOpen] = useState(false);
+  const [ocrEngineDraft, setOcrEngineDraft] = useState<"offline" | "gemini">(
+    settings.ocrEngine ?? "offline"
+  );
+  const [geminiKeyDraft, setGeminiKeyDraft] = useState(settings.geminiApiKey ?? "");
+
+  const [fxSheetOpen, setFxSheetOpen] = useState(false);
+  const [fxDraft, setFxDraft] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    isPlatformBiometricAvailable().then(setBiometricSupported);
+  }, []);
+
+  const handleSavePin = async () => {
+    const clean = pinDraft.trim();
+    if (!/^\d{4}$|^\d{6}$/.test(clean)) {
+      onNotify("PIN must be 4 or 6 digits");
+      return;
+    }
+    if (clean !== pinConfirm.trim()) {
+      onNotify("PIN confirmation does not match");
+      return;
+    }
+    const salt = generateSalt();
+    const pinHash = await hashPin(clean, salt);
+    await updateSettings({ pinHash, pinSalt: salt });
+    setPinDraft("");
+    setPinConfirm("");
+    onNotify("PIN lock enabled");
+  };
+
+  const handleRemovePin = async () => {
+    await updateSettings({
+      pinHash: null,
+      pinSalt: null,
+      biometricCredentialId: null,
+    });
+    onNotify("PIN lock disabled");
+  };
+
+  const handleToggleBiometric = async (enable: boolean) => {
+    if (!enable) {
+      await updateSettings({ biometricCredentialId: null });
+      onNotify("Biometric unlock disabled");
+      return;
+    }
+    if (!settings.pinHash) {
+      onNotify("Set a PIN first before enabling biometrics");
+      return;
+    }
+    try {
+      const credId = await registerBiometricCredential();
+      await updateSettings({ biometricCredentialId: credId });
+      onNotify("Biometric unlock enabled");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Could not enable biometric unlock"
+      );
+    }
+  };
+
+  const handleSaveOcr = async () => {
+    await updateSettings({
+      ocrEngine: ocrEngineDraft,
+      geminiApiKey: geminiKeyDraft.trim(),
+    });
+    setOcrSheetOpen(false);
+    onNotify("OCR settings saved");
+  };
+
+  const openFxSheet = () => {
+    const merged = { ...DEFAULT_FX_RATES, ...(settings.fxRates ?? {}) };
+    const next: Record<string, string> = {};
+    for (const [k, v] of Object.entries(merged)) {
+      next[k] = String(v);
+    }
+    setFxDraft(next);
+    setFxSheetOpen(true);
+  };
+
+  const handleSaveFx = async () => {
+    const rates: Record<string, number> = {};
+    for (const [k, v] of Object.entries(fxDraft)) {
+      const num = Number.parseFloat(v);
+      if (Number.isFinite(num) && num > 0) rates[k] = Math.round(num);
+    }
+    await updateSettings({ fxRates: rates });
+    setFxSheetOpen(false);
+    onNotify("Exchange rates updated");
+  };
+
+  const handleSaveAllowance = async () => {
+    const parsed = parseIDRInput(allowanceDraft);
+    if (parsed <= 0) return;
+    await updateSettings({
+      monthlyAllowance: parsed,
+      cycleType: cycleTypeDraft,
+      paydayDay: paydayDraft,
+    });
+    setAllowanceSheetOpen(false);
+    onNotify("Allowance settings updated");
+  };
+
+  const handleAddWallet = async () => {
+    if (!walletName.trim()) return;
+    await upsertWallet({
+      name: walletName.trim(),
+      icon: walletIcon,
+      initialBalance: parseIDRInput(walletInitialRaw),
+      sortOrder: wallets.length,
+    });
+    setWalletName("");
+    setWalletInitialRaw("0");
+    onNotify("Wallet added");
+  };
+
+  const handleAddTemplate = async () => {
+    const amt = parseIDRInput(tplAmountRaw);
+    if (!tplName.trim() || amt <= 0 || !tplBucketId || !tplWalletId) return;
+    await upsertTemplate({
+      name: tplName.trim(),
+      amount: amt,
+      bucketId: tplBucketId,
+      walletId: tplWalletId,
+      icon: "bolt",
+      sortOrder: templates.length,
+    });
+    setTplName("");
+    setTplAmountRaw("");
+    onNotify("Quick template added");
+  };
+
+  const handleExportJSON = async () => {
+    const json = await exportFullBackupJSON();
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload(`alokasi-backup-${stamp}.json`, json, "application/json");
+    onNotify("JSON backup downloaded");
+  };
+
+  const handleExportCSV = async () => {
+    const csv = await exportTransactionsCSV();
+    const stamp = new Date().toISOString().slice(0, 10);
+    triggerFileDownload(`alokasi-transactions-${stamp}.csv`, csv, "text/csv;charset=utf-8");
+    onNotify("CSV exported");
+  };
+
+  const handleImportJSON = async (file: File) => {
+    try {
+      const text = await file.text();
+      await importFullBackupJSON(text);
+      onNotify("Backup restored successfully");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to restore backup");
+    }
+  };
+
+  const handleReset = async () => {
+    await resetAllData();
+    setResetConfirmOpen(false);
+    onNotify("App reset to defaults");
+  };
+
+  return (
+    <div className="space-y-5 pb-4">
+      <header className="flex items-center gap-3 pt-1">
+        {onBack && (
+          <button
+            type="button"
+            aria-label="Back"
+            onClick={onBack}
+            className="inline-flex size-10 items-center justify-center rounded-full border border-border bg-surface text-foreground hover:bg-surface-high cursor-pointer"
+          >
+            <Icon name="arrow_back" size={20} />
+          </button>
+        )}
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-foreground">Settings</h1>
+          <p className="text-xs text-muted">
+            Allowance, wallets, theme & offline backup
+          </p>
+        </div>
+      </header>
+
+      {/* Allowance & Cycle */}
+      <Card className="divide-y divide-border p-1">
+        <button
+          type="button"
+          onClick={() => {
+            setAllowanceDraft(String(settings.monthlyAllowance));
+            setCycleTypeDraft(settings.cycleType);
+            setPaydayDraft(settings.paydayDay);
+            setAllowanceSheetOpen(true);
+          }}
+          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <Icon name="payments" size={20} className="text-primary" />
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                Allowance & Payday Cycle
+              </p>
+              <p className="text-xs text-muted tabular-nums">
+                {formatIDR(settings.monthlyAllowance, { masked: settings.privacyBlur })} ·{" "}
+                {settings.cycleType} (day {settings.paydayDay})
+              </p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="text-muted" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setWalletsSheetOpen(true)}
+          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <Icon name="account_balance_wallet" size={20} className="text-info" />
+            <div>
+              <p className="text-sm font-medium text-foreground">Wallets</p>
+              <p className="text-xs text-muted">{wallets.length} payment sources</p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="text-muted" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setTplSheetOpen(true)}
+          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <Icon name="bolt" size={20} className="text-warning" />
+            <div>
+              <p className="text-sm font-medium text-foreground">Quick Templates</p>
+              <p className="text-xs text-muted">{templates.length} 1-tap presets</p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="text-muted" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSecuritySheetOpen(true)}
+          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <Icon name="lock" size={20} className="text-primary" />
+            <div>
+              <p className="text-sm font-medium text-foreground">Security & App Lock</p>
+              <p className="text-xs text-muted">
+                {settings.pinHash
+                  ? settings.biometricCredentialId
+                    ? "PIN + Biometric active"
+                    : "PIN lock active"
+                  : "Off"}
+              </p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="text-muted" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setOcrEngineDraft(settings.ocrEngine ?? "offline");
+            setGeminiKeyDraft(settings.geminiApiKey ?? "");
+            setOcrSheetOpen(true);
+          }}
+          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <Icon name="document_scanner" size={20} className="text-info" />
+            <div>
+              <p className="text-sm font-medium text-foreground">Receipt OCR Engine</p>
+              <p className="text-xs text-muted">
+                {(settings.ocrEngine ?? "offline") === "gemini" && settings.geminiApiKey
+                  ? "Gemini Vision + Offline fallback"
+                  : "On-device Offline (Tesseract.js)"}
+              </p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="text-muted" />
+        </button>
+
+        <button
+          type="button"
+          onClick={openFxSheet}
+          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <Icon name="currency_exchange" size={20} className="text-muted" />
+            <div>
+              <p className="text-sm font-medium text-foreground">Travel FX Rates</p>
+              <p className="text-xs text-muted">Offline foreign currency to IDR rates</p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="text-muted" />
+        </button>
+      </Card>
+
+      {/* Appearance & Privacy */}
+      <Card className="space-y-4 p-4">
+        <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
+          Appearance & Privacy
+        </span>
+
+        <div className="grid grid-cols-3 gap-2">
+          {(
+            [
+              { id: "oled", label: "OLED Black" },
+              { id: "light", label: "Light" },
+              { id: "system", label: "System" },
+            ] as Array<{ id: ThemeMode; label: string }>
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => updateSettings({ theme: t.id })}
+              className={cn(
+                "rounded-2xl border py-2 text-xs font-semibold transition-colors cursor-pointer",
+                settings.theme === t.id
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border bg-surface-high text-muted"
+              )}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-border pt-3">
+          <div>
+            <p className="text-sm font-medium text-foreground">Privacy Blur</p>
+            <p className="text-xs text-muted">Mask IDR balances across dashboard</p>
+          </div>
+          <Switch.Root
+            checked={settings.privacyBlur}
+            onCheckedChange={(checked) => updateSettings({ privacyBlur: checked })}
+            className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+          >
+            <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+          </Switch.Root>
+        </div>
+      </Card>
+
+      {/* Data & Backup */}
+      <Card className="space-y-3 p-4">
+        <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
+          Offline Data & Backup
+        </span>
+
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="tonal" size="sm" onClick={handleExportJSON}>
+            <Icon name="download" size={16} />
+            <span>JSON Backup</span>
+          </Button>
+          <Button variant="tonal" size="sm" onClick={handleExportCSV}>
+            <Icon name="table_view" size={16} />
+            <span>Export CSV</span>
+          </Button>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="application/json,.json"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) handleImportJSON(file);
+            e.target.value = "";
+          }}
+        />
+
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full"
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <Icon name="upload" size={16} />
+          <span>Restore from JSON Backup</span>
+        </Button>
+
+        <Button
+          variant="danger"
+          size="sm"
+          className="w-full"
+          onClick={() => setResetConfirmOpen(true)}
+        >
+          <Icon name="restart_alt" size={16} />
+          <span>Reset All Local Data</span>
+        </Button>
+      </Card>
+
+      {/* Upcoming Modules */}
+      <Card tone="low" className="space-y-2 p-4">
+        <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
+          Build Roadmap
+        </span>
+        <div className="space-y-1.5 text-xs text-muted">
+          <p className="text-primary font-medium">
+            Phase 1, 2 & 3 Active: Percentage Engine, Quick-Add, Analytics, Discipline Hub, Receipt OCR (Offline + Gemini), NLP/Voice, PIN/Biometric Lock & FX
+          </p>
+          <p>Phase 4: Optional Supabase Sync, Capacitor Android APK & GitHub Actions</p>
+        </div>
+      </Card>
+
+      {/* Allowance Sheet */}
+      <Sheet
+        open={allowanceSheetOpen}
+        onOpenChange={setAllowanceSheetOpen}
+        title="Allowance & Cycle"
+      >
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase text-muted">
+              Allowance Amount (IDR)
+            </label>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={allowanceDraft}
+              onChange={(e) => setAllowanceDraft(e.target.value)}
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-base font-bold text-foreground tabular-nums outline-none focus:border-primary"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            {(["monthly", "biweekly", "weekly"] as CycleType[]).map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCycleTypeDraft(c)}
+                className={cn(
+                  "rounded-2xl border py-2 text-xs font-semibold capitalize cursor-pointer",
+                  cycleTypeDraft === c
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-surface-high text-muted"
+                )}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
+
+          {cycleTypeDraft === "monthly" && (
+            <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5">
+              <span className="text-sm font-medium text-foreground">Payday Day (1-31)</span>
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={paydayDraft}
+                onChange={(e) =>
+                  setPaydayDraft(Math.max(1, Math.min(31, Number(e.target.value) || 1)))
+                }
+                className="w-16 rounded-xl border border-border bg-surface px-2 py-1 text-center text-sm font-semibold tabular-nums outline-none"
+              />
+            </div>
+          )}
+
+          <Button variant="primary" className="w-full" onClick={handleSaveAllowance}>
+            <span>Save Changes</span>
+          </Button>
+        </div>
+      </Sheet>
+
+      {/* Wallets Sheet */}
+      <Sheet open={walletsSheetOpen} onOpenChange={setWalletsSheetOpen} title="Manage Wallets">
+        <div className="space-y-4">
+          <div className="space-y-2">
+            {wallets.map((w) => (
+              <div
+                key={w.id}
+                className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5"
+              >
+                <div className="flex items-center gap-2.5">
+                  <Icon name={w.icon} size={18} className="text-primary" />
+                  <div>
+                    <p className="text-sm font-medium text-foreground">{w.name}</p>
+                    <p className="text-xs text-muted tabular-nums">
+                      Initial: {formatIDR(w.initialBalance)}
+                    </p>
+                  </div>
+                </div>
+                {wallets.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`Delete ${w.name}`}
+                    onClick={() => deleteWallet(w.id)}
+                    className="text-muted hover:text-danger cursor-pointer"
+                  >
+                    <Icon name="delete" size={18} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-2.5 border-t border-border pt-3">
+            <p className="text-xs font-semibold uppercase text-muted">Add Wallet</p>
+            <input
+              type="text"
+              value={walletName}
+              onChange={(e) => setWalletName(e.target.value)}
+              placeholder="e.g., GoPay, BCA, Cash"
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm outline-none"
+            />
+            <input
+              type="text"
+              inputMode="numeric"
+              value={walletInitialRaw}
+              onChange={(e) => setWalletInitialRaw(e.target.value)}
+              placeholder="Starting balance (IDR)"
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm tabular-nums outline-none"
+            />
+            <div className="flex gap-2">
+              {WALLET_ICONS.map((ic) => (
+                <button
+                  key={ic}
+                  type="button"
+                  onClick={() => setWalletIcon(ic)}
+                  className={cn(
+                    "flex size-10 items-center justify-center rounded-xl border cursor-pointer",
+                    walletIcon === ic
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-surface-high text-muted"
+                  )}
+                >
+                  <Icon name={ic} size={18} />
+                </button>
+              ))}
+            </div>
+            <Button variant="primary" className="w-full" onClick={handleAddWallet}>
+              <span>Add Wallet</span>
+            </Button>
+          </div>
+        </div>
+      </Sheet>
+
+      {/* Templates Sheet */}
+      <Sheet
+        open={tplSheetOpen}
+        onOpenChange={setTplSheetOpen}
+        title="Quick Templates"
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            {templates.map((t) => (
+              <div
+                key={t.id}
+                className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5"
+              >
+                <div>
+                  <p className="text-sm font-medium text-foreground">{t.name}</p>
+                  <p className="text-xs text-muted tabular-nums">
+                    {formatIDR(t.amount)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Delete ${t.name}`}
+                  onClick={() => deleteTemplate(t.id)}
+                  className="text-muted hover:text-danger cursor-pointer"
+                >
+                  <Icon name="delete" size={18} />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          <div className="space-y-2.5 border-t border-border pt-3">
+            <p className="text-xs font-semibold uppercase text-muted">New Template</p>
+            <input
+              type="text"
+              value={tplName}
+              onChange={(e) => setTplName(e.target.value)}
+              placeholder="Template name (e.g., Grab, Coffee)"
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm outline-none"
+            />
+            <input
+              type="text"
+              inputMode="numeric"
+              value={tplAmountRaw}
+              onChange={(e) => setTplAmountRaw(e.target.value)}
+              placeholder="Amount (e.g., 25000 or 25rb)"
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm tabular-nums outline-none"
+            />
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={tplBucketId}
+                onChange={(e) => setTplBucketId(e.target.value)}
+                className="rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs outline-none"
+              >
+                {activeBuckets.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={tplWalletId}
+                onChange={(e) => setTplWalletId(e.target.value)}
+                className="rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs outline-none"
+              >
+                {wallets.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button variant="primary" className="w-full" onClick={handleAddTemplate}>
+              <span>Add Template</span>
+            </Button>
+          </div>
+        </div>
+      </Sheet>
+
+      {/* Reset Confirm Sheet */}
+      <Sheet
+        open={resetConfirmOpen}
+        onOpenChange={setResetConfirmOpen}
+        title="Reset Local Data?"
+        description="This permanently erases all local transactions, buckets, and custom settings."
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-muted text-pretty">
+            Export a JSON backup first if you want to keep your records. This action cannot be undone.
+          </p>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button variant="tonal" onClick={() => setResetConfirmOpen(false)}>
+              <span>Cancel</span>
+            </Button>
+            <Button variant="danger" onClick={handleReset}>
+              <span>Erase & Reset</span>
+            </Button>
+          </div>
+        </div>
+      </Sheet>
+
+      {/* Security & App Lock Sheet */}
+      <Sheet
+        open={securitySheetOpen}
+        onOpenChange={setSecuritySheetOpen}
+        title="Security & App Lock"
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+              {settings.pinHash ? "Change PIN (4 or 6 digits)" : "Set 4 or 6 Digit PIN"}
+            </p>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={pinDraft}
+              onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, ""))}
+              placeholder="Enter 4 or 6 digits"
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm tabular-nums outline-none"
+            />
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={pinConfirm}
+              onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, ""))}
+              placeholder="Confirm PIN"
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm tabular-nums outline-none"
+            />
+            <div className="flex gap-2">
+              {settings.pinHash && (
+                <Button variant="danger" size="sm" onClick={handleRemovePin}>
+                  <span>Remove PIN</span>
+                </Button>
+              )}
+              <Button variant="primary" size="sm" className="flex-1" onClick={handleSavePin}>
+                <span>{settings.pinHash ? "Update PIN" : "Enable PIN"}</span>
+              </Button>
+            </div>
+          </div>
+
+          {biometricSupported && (
+            <div className="flex items-center justify-between border-t border-border pt-3">
+              <div>
+                <p className="text-sm font-medium text-foreground">Biometric Unlock</p>
+                <p className="text-xs text-muted">Use device fingerprint or FaceID</p>
+              </div>
+              <Switch.Root
+                checked={Boolean(settings.biometricCredentialId)}
+                onCheckedChange={handleToggleBiometric}
+                className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+              >
+                <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+              </Switch.Root>
+            </div>
+          )}
+
+          <div className="space-y-2 border-t border-border pt-3">
+            <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
+              Auto-Lock When Backgrounded
+            </span>
+            <div className="grid grid-cols-4 gap-2">
+              {[
+                { mins: 0, label: "Now" },
+                { mins: 1, label: "1 min" },
+                { mins: 5, label: "5 min" },
+                { mins: -1, label: "Never" },
+              ].map((opt) => (
+                <button
+                  key={opt.mins}
+                  type="button"
+                  onClick={() => updateSettings({ autoLockMinutes: opt.mins })}
+                  className={cn(
+                    "rounded-2xl border py-2 text-xs font-semibold cursor-pointer",
+                    (settings.autoLockMinutes ?? 5) === opt.mins
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-surface-high text-muted"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </Sheet>
+
+      {/* Receipt OCR Sheet */}
+      <Sheet
+        open={ocrSheetOpen}
+        onOpenChange={setOcrSheetOpen}
+        title="Receipt OCR & AI Vision"
+      >
+        <div className="space-y-4">
+          <div className="space-y-2">
+            {(
+              [
+                {
+                  id: "offline",
+                  title: "On-Device Offline (Tesseract.js)",
+                  desc: "100% private & free, no API key required",
+                },
+                {
+                  id: "gemini",
+                  title: "Gemini Vision + Offline Fallback",
+                  desc: "Higher accuracy on Indonesian receipts using your API key",
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setOcrEngineDraft(opt.id)}
+                className={cn(
+                  "w-full rounded-2xl border p-3 text-left cursor-pointer",
+                  ocrEngineDraft === opt.id
+                    ? "border-primary bg-primary/10"
+                    : "border-border bg-surface-high"
+                )}
+              >
+                <p className="text-sm font-semibold text-foreground">{opt.title}</p>
+                <p className="text-xs text-muted">{opt.desc}</p>
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase tracking-wider text-muted">
+              Optional Gemini API Key
+            </label>
+            <input
+              type="password"
+              value={geminiKeyDraft}
+              onChange={(e) => setGeminiKeyDraft(e.target.value)}
+              placeholder="AIza..."
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
+            />
+            <p className="text-[11px] text-muted">
+              Stored locally in your browser IndexedDB only.
+            </p>
+          </div>
+
+          <Button variant="primary" className="w-full" onClick={handleSaveOcr}>
+            <span>Save OCR Preferences</span>
+          </Button>
+        </div>
+      </Sheet>
+
+      {/* FX Exchange Rates Sheet */}
+      <Sheet
+        open={fxSheetOpen}
+        onOpenChange={setFxSheetOpen}
+        title="Travel FX Rates (to IDR)"
+      >
+        <div className="space-y-3">
+          {Object.keys(DEFAULT_FX_RATES).map((code) => (
+            <div
+              key={code}
+              className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2"
+            >
+              <span className="text-sm font-semibold text-foreground">1 {code} =</span>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs text-muted">Rp</span>
+                <input
+                  type="number"
+                  value={fxDraft[code] ?? ""}
+                  onChange={(e) =>
+                    setFxDraft((prev) => ({ ...prev, [code]: e.target.value }))
+                  }
+                  className="w-24 rounded-xl border border-border bg-surface px-2.5 py-1 text-right text-sm font-semibold tabular-nums outline-none"
+                />
+              </div>
+            </div>
+          ))}
+
+          <div className="flex gap-2 pt-2">
+            <Button
+              variant="tonal"
+              onClick={() => {
+                const next: Record<string, string> = {};
+                for (const [k, v] of Object.entries(DEFAULT_FX_RATES)) {
+                  next[k] = String(v);
+                }
+                setFxDraft(next);
+              }}
+            >
+              <span>Defaults</span>
+            </Button>
+            <Button variant="primary" className="flex-1" onClick={handleSaveFx}>
+              <span>Save Rates</span>
+            </Button>
+          </div>
+        </div>
+      </Sheet>
+    </div>
+  );
+}

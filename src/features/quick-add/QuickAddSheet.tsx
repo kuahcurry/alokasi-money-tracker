@@ -1,0 +1,1148 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as Switch from "@radix-ui/react-switch";
+import * as Tabs from "@radix-ui/react-tabs";
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { Sheet } from "@/components/ui/Sheet";
+import { deleteTransaction, previewAutoSplit, saveTransaction } from "@/db/actions";
+import { DEFAULT_FX_RATES } from "@/db/seed";
+import type {
+  AppSettings,
+  Bucket,
+  FXCurrency,
+  QuickTemplate,
+  SubBucket,
+  Transaction,
+  TransactionType,
+  Wallet,
+} from "@/db/types";
+import type { CycleSummary } from "@/lib/allocator";
+import { convertToIDR, formatIDR, parseIDRInput } from "@/lib/currency";
+import { compressReceiptImage } from "@/lib/image";
+import { parseNaturalExpense } from "@/lib/nlp";
+import { scanReceipt } from "@/lib/ocr";
+import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
+import { cn, getTodayISO } from "@/lib/utils";
+
+interface QuickAddSheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  initialTab?: "expense" | "income" | "transfer";
+  initialBucketId?: string;
+  editingTx?: Transaction | null;
+  cycleKey: string;
+  settings: AppSettings;
+  activeBuckets: Bucket[];
+  subBuckets: SubBucket[];
+  wallets: Wallet[];
+  templates: QuickTemplate[];
+  summary: CycleSummary;
+  masked: boolean;
+  onSaved: (msg: string) => void;
+}
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+const PRESET_TAGS = ["food", "coffee", "work", "hangout", "bills"];
+const FX_CURRENCIES: FXCurrency[] = ["IDR", "USD", "SGD", "MYR", "JPY", "EUR", "AUD"];
+
+const NUMPAD_KEYS = [
+  "7",
+  "8",
+  "9",
+  "4",
+  "5",
+  "6",
+  "1",
+  "2",
+  "3",
+  "000",
+  "0",
+  "backspace",
+] as const;
+
+export function QuickAddSheet({
+  open,
+  onOpenChange,
+  initialTab = "expense",
+  initialBucketId,
+  editingTx,
+  cycleKey,
+  settings,
+  activeBuckets,
+  subBuckets,
+  wallets,
+  templates,
+  summary,
+  masked,
+  onSaved,
+}: QuickAddSheetProps) {
+  const receiptInputRef = useRef<HTMLInputElement>(null);
+
+  const [tab, setTab] = useState<"expense" | "income" | "transfer">(initialTab);
+  const [expr, setExpr] = useState("");
+  const [fxCurrency, setFxCurrency] = useState<FXCurrency>("IDR");
+  const [foreignAmountRaw, setForeignAmountRaw] = useState("");
+  const [bucketId, setBucketId] = useState(activeBuckets[0]?.id ?? "");
+  const [subBucketId, setSubBucketId] = useState<string | undefined>(undefined);
+  const [walletId, setWalletId] = useState(wallets[0]?.id ?? "");
+  const [note, setNote] = useState("");
+  const [date, setDate] = useState(getTodayISO());
+  const [tags, setTags] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState("");
+
+  // Smart NLP + Voice
+  const [nlpInput, setNlpInput] = useState("");
+  const [listening, setListening] = useState(false);
+
+  // Receipt OCR
+  const [receiptImage, setReceiptImage] = useState<string | undefined>(undefined);
+  const [scanningOcr, setScanningOcr] = useState(false);
+  const [ocrProgress, setOcrProgress] = useState<number | null>(null);
+  const [ocrStatus, setOcrStatus] = useState<string | null>(null);
+  const [zoomReceiptOpen, setZoomReceiptOpen] = useState(false);
+
+  const [splitMode, setSplitMode] = useState(false);
+  const [splitAmounts, setSplitAmounts] = useState<Record<string, string>>({});
+  const [autoSplitIncome, setAutoSplitIncome] = useState(true);
+  const [transferKind, setTransferKind] = useState<"bucket" | "wallet">("bucket");
+  const [toBucketId, setToBucketId] = useState(activeBuckets[1]?.id ?? activeBuckets[0]?.id ?? "");
+  const [toWalletId, setToWalletId] = useState(wallets[1]?.id ?? wallets[0]?.id ?? "");
+  const [saving, setSaving] = useState(false);
+
+  const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
+  const fxRates = useMemo(
+    () => ({ ...DEFAULT_FX_RATES, ...(settings.fxRates ?? {}) }),
+    [settings.fxRates]
+  );
+
+  useEffect(() => {
+    if (!open) return;
+
+    setNlpInput("");
+    setListening(false);
+    setScanningOcr(false);
+    setOcrProgress(null);
+    setOcrStatus(null);
+    setFxCurrency("IDR");
+    setForeignAmountRaw("");
+
+    if (editingTx) {
+      setExpr(String(editingTx.amount));
+      setDate(editingTx.date);
+      setNote(editingTx.note);
+      setTags(editingTx.tags ?? []);
+      setTagDraft("");
+      setReceiptImage(editingTx.receiptImage);
+      setWalletId(editingTx.walletId);
+
+      if (editingTx.type === "expense") {
+        setTab("expense");
+        if (editingTx.splits && editingTx.splits.length > 0) {
+          setSplitMode(true);
+          const nextSplits: Record<string, string> = {};
+          for (const s of editingTx.splits) {
+            nextSplits[s.bucketId] = String(s.amount);
+          }
+          setSplitAmounts(nextSplits);
+          setBucketId(editingTx.splits[0].bucketId);
+        } else {
+          setSplitMode(false);
+          setSplitAmounts({});
+          setBucketId(editingTx.bucketId ?? activeBuckets[0]?.id ?? "");
+          setSubBucketId(editingTx.subBucketId);
+        }
+      } else if (editingTx.type === "extra_income") {
+        setTab("income");
+        setAutoSplitIncome(Boolean(editingTx.autoSplitIncome));
+        setBucketId(editingTx.bucketId ?? activeBuckets[0]?.id ?? "");
+      } else {
+        setTab("transfer");
+        if (editingTx.type === "wallet_transfer") {
+          setTransferKind("wallet");
+          setToWalletId(editingTx.toWalletId ?? wallets[1]?.id ?? "");
+        } else {
+          setTransferKind("bucket");
+          setBucketId(editingTx.fromBucketId ?? activeBuckets[0]?.id ?? "");
+          setToBucketId(editingTx.toBucketId ?? activeBuckets[1]?.id ?? "");
+        }
+      }
+      return;
+    }
+
+    setTab(initialTab);
+    setExpr("");
+    setNote("");
+    setTags([]);
+    setTagDraft("");
+    setReceiptImage(undefined);
+    setDate(getTodayISO());
+    setSplitMode(false);
+    setSplitAmounts({});
+    setAutoSplitIncome(true);
+    setTransferKind("bucket");
+
+    const defaultBucket = initialBucketId ?? activeBuckets[0]?.id ?? "";
+    setBucketId(defaultBucket);
+    setSubBucketId(undefined);
+    setWalletId(wallets[0]?.id ?? "");
+    setToBucketId(
+      activeBuckets.find((b) => b.id !== defaultBucket)?.id ?? defaultBucket
+    );
+    setToWalletId(wallets[1]?.id ?? wallets[0]?.id ?? "");
+  }, [open, editingTx, initialTab, initialBucketId, activeBuckets, wallets]);
+
+  const parsedAmount = useMemo(() => {
+    if (fxCurrency !== "IDR") {
+      const foreignVal = Number.parseFloat(foreignAmountRaw.replace(",", ".")) || 0;
+      return convertToIDR(foreignVal, fxCurrency, fxRates);
+    }
+    return parseIDRInput(expr);
+  }, [fxCurrency, foreignAmountRaw, fxRates, expr]);
+
+  const bucketRemainingMap = useMemo(
+    () => new Map(summary.bucketStats.map((s) => [s.bucket.id, s.remaining])),
+    [summary.bucketStats]
+  );
+
+  const availableSubBuckets = useMemo(
+    () =>
+      subBuckets
+        .filter((s) => s.bucketId === bucketId)
+        .sort((a, b) => a.sortOrder - b.sortOrder),
+    [subBuckets, bucketId]
+  );
+
+  const incomePreview = useMemo(
+    () => previewAutoSplit(parsedAmount, activeBuckets),
+    [parsedAmount, activeBuckets]
+  );
+
+  const splitSum = useMemo(
+    () =>
+      Object.values(splitAmounts).reduce((sum, raw) => sum + parseIDRInput(raw), 0),
+    [splitAmounts]
+  );
+
+  const handleKeyPress = (key: (typeof NUMPAD_KEYS)[number] | "+") => {
+    if (key === "backspace") {
+      setExpr((prev) => prev.slice(0, -1));
+      return;
+    }
+    if (key === "+") {
+      setExpr((prev) => {
+        if (!prev || prev.endsWith("+")) return prev;
+        return `${prev}+`;
+      });
+      return;
+    }
+    if (key === "000") {
+      setExpr((prev) => {
+        if (!prev || prev.endsWith("+")) return prev;
+        return prev.length >= 15 ? prev : `${prev}000`;
+      });
+      return;
+    }
+    setExpr((prev) => {
+      if (prev.length >= 15) return prev;
+      if (prev === "0") return key;
+      return `${prev}${key}`;
+    });
+  };
+
+  const applyTemplate = (tpl: QuickTemplate) => {
+    setFxCurrency("IDR");
+    setTab("expense");
+    setSplitMode(false);
+    setExpr(String(tpl.amount));
+    setBucketId(tpl.bucketId);
+    setSubBucketId(tpl.subBucketId);
+    setWalletId(tpl.walletId);
+    setNote(tpl.name);
+  };
+
+  const applyNaturalText = (rawText: string) => {
+    if (!rawText.trim()) return;
+    const parsed = parseNaturalExpense(rawText, activeBuckets, subBuckets, wallets);
+    setFxCurrency("IDR");
+    setTab(parsed.type === "extra_income" ? "income" : "expense");
+    if (parsed.type === "extra_income" && parsed.bucketId) {
+      setAutoSplitIncome(false);
+    }
+    if (parsed.amount > 0) setExpr(String(parsed.amount));
+    if (parsed.bucketId) setBucketId(parsed.bucketId);
+    if (parsed.subBucketId) setSubBucketId(parsed.subBucketId);
+    if (parsed.walletId) setWalletId(parsed.walletId);
+    if (parsed.note) setNote(parsed.note);
+    if (parsed.tags.length > 0) {
+      setTags((prev) => Array.from(new Set([...prev, ...parsed.tags])));
+    }
+    setOcrStatus("Parsed smart input");
+  };
+
+  const handleVoiceCapture = () => {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor || listening) return;
+
+    const recognition = new Ctor();
+    recognition.lang = "id-ID";
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    setListening(true);
+    recognition.onresult = (event) => {
+      const transcript = event.results?.[0]?.[0]?.transcript ?? "";
+      if (transcript) {
+        setNlpInput(transcript);
+        applyNaturalText(transcript);
+      }
+    };
+    recognition.onerror = () => setListening(false);
+    recognition.onend = () => setListening(false);
+    recognition.start();
+  };
+
+  const handleReceiptSelected = async (file: File) => {
+    setScanningOcr(true);
+    setOcrProgress(0);
+    setOcrStatus("Compressing receipt...");
+    try {
+      const compressed = await compressReceiptImage(file);
+      setReceiptImage(compressed.dataUrl);
+      setOcrStatus(
+        settings.ocrEngine === "gemini" && settings.geminiApiKey
+          ? "Scanning with Gemini Vision..."
+          : "Scanning receipt offline..."
+      );
+
+      const res = await scanReceipt(compressed, {
+        engine: settings.ocrEngine ?? "offline",
+        geminiApiKey: settings.geminiApiKey,
+        onProgress: (pct) => setOcrProgress(pct),
+      });
+
+      setFxCurrency("IDR");
+      setTab("expense");
+      if (res.amount > 0) setExpr(String(res.amount));
+      if (res.merchant && !note) setNote(res.merchant);
+      if (res.date) setDate(res.date);
+
+      if (res.suggestedKeyword) {
+        const hint = parseNaturalExpense(
+          res.suggestedKeyword,
+          activeBuckets,
+          subBuckets,
+          wallets
+        );
+        if (hint.bucketId) setBucketId(hint.bucketId);
+        if (hint.subBucketId) setSubBucketId(hint.subBucketId);
+      }
+
+      setOcrStatus(
+        res.amount > 0
+          ? `Detected ${formatIDR(res.amount)} (${res.engineUsed})`
+          : `Attached receipt (${res.engineUsed} found no total)`
+      );
+    } catch (err) {
+      setOcrStatus(err instanceof Error ? err.message : "OCR scan failed");
+    } finally {
+      setScanningOcr(false);
+      setOcrProgress(null);
+    }
+  };
+
+  const canSubmit = useMemo(() => {
+    if (parsedAmount <= 0) return false;
+    if (tab === "expense") {
+      if (splitMode) {
+        return (
+          splitSum === parsedAmount &&
+          Object.values(splitAmounts).some((v) => parseIDRInput(v) > 0)
+        );
+      }
+      return Boolean(bucketId && walletId);
+    }
+    if (tab === "income") {
+      return Boolean(walletId && (autoSplitIncome || bucketId));
+    }
+    if (transferKind === "bucket") {
+      return Boolean(bucketId && toBucketId && bucketId !== toBucketId);
+    }
+    return Boolean(walletId && toWalletId && walletId !== toWalletId);
+  }, [
+    parsedAmount,
+    tab,
+    splitMode,
+    splitSum,
+    splitAmounts,
+    bucketId,
+    walletId,
+    autoSplitIncome,
+    transferKind,
+    toBucketId,
+    toWalletId,
+  ]);
+
+  const handleSave = async () => {
+    if (!canSubmit) return;
+    setSaving(true);
+    try {
+      let type: TransactionType = "expense";
+      if (tab === "income") type = "extra_income";
+      if (tab === "transfer") {
+        type = transferKind === "bucket" ? "bucket_transfer" : "wallet_transfer";
+      }
+
+      const splits =
+        type === "expense" && splitMode
+          ? activeBuckets
+              .map((b) => ({
+                bucketId: b.id,
+                amount: parseIDRInput(splitAmounts[b.id] ?? ""),
+              }))
+              .filter((s) => s.amount > 0)
+          : undefined;
+
+      let finalNote = note.trim();
+      if (fxCurrency !== "IDR" && foreignAmountRaw.trim()) {
+        const fxTag = `[${fxCurrency} ${foreignAmountRaw.trim()}]`;
+        if (!finalNote.includes(fxTag)) {
+          finalNote = finalNote ? `${finalNote} ${fxTag}` : fxTag;
+        }
+      }
+
+      await saveTransaction({
+        id: editingTx?.id,
+        createdAt: editingTx?.createdAt,
+        cycleKey,
+        date,
+        type,
+        amount: parsedAmount,
+        bucketId:
+          type === "expense" && !splitMode
+            ? bucketId
+            : type === "extra_income" && !autoSplitIncome
+              ? bucketId
+              : undefined,
+        subBucketId: type === "expense" && !splitMode ? subBucketId : undefined,
+        splits,
+        autoSplitIncome: type === "extra_income" ? autoSplitIncome : undefined,
+        fromBucketId: type === "bucket_transfer" ? bucketId : undefined,
+        toBucketId: type === "bucket_transfer" ? toBucketId : undefined,
+        walletId,
+        toWalletId: type === "wallet_transfer" ? toWalletId : undefined,
+        note: finalNote,
+        tags,
+        receiptImage,
+      });
+
+      onOpenChange(false);
+      onSaved(editingTx ? "Transaction updated" : "Transaction saved");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!editingTx) return;
+    await deleteTransaction(editingTx.id);
+    onOpenChange(false);
+    onSaved("Transaction deleted");
+  };
+
+  return (
+    <>
+      <Sheet
+        open={open}
+        onOpenChange={onOpenChange}
+        title={editingTx ? "Edit Transaction" : "Quick Log"}
+        headerRight={
+          editingTx ? (
+            <button
+              type="button"
+              aria-label="Delete transaction"
+              onClick={handleDelete}
+              className="inline-flex size-9 items-center justify-center rounded-full text-danger hover:bg-danger/15 cursor-pointer"
+            >
+              <Icon name="delete" size={20} />
+            </button>
+          ) : undefined
+        }
+      >
+        <Tabs.Root
+          value={tab}
+          onValueChange={(v) => setTab(v as "expense" | "income" | "transfer")}
+          className="space-y-3.5"
+        >
+          <Tabs.List className="grid grid-cols-3 gap-1 rounded-2xl border border-border bg-surface-high p-1">
+            {[
+              { id: "expense", label: "Expense" },
+              { id: "income", label: "Income" },
+              { id: "transfer", label: "Transfer" },
+            ].map((item) => (
+              <Tabs.Trigger
+                key={item.id}
+                value={item.id}
+                className="rounded-xl py-2 text-xs font-semibold text-muted transition-colors data-[state=active]:bg-surface data-[state=active]:text-foreground cursor-pointer"
+              >
+                {item.label}
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+
+          {/* Smart NLP + Voice + Receipt OCR Bar */}
+          {tab !== "transfer" && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-2xl border border-border bg-surface-high px-3 py-2 focus-within:border-primary">
+                  <Icon name="auto_awesome" size={16} className="text-primary shrink-0" />
+                  <input
+                    type="text"
+                    value={nlpInput}
+                    onChange={(e) => setNlpInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        applyNaturalText(nlpInput);
+                      }
+                    }}
+                    placeholder="Try: lunch 25rb food gopay #work"
+                    className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted"
+                  />
+                  {nlpInput.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => applyNaturalText(nlpInput)}
+                      className="rounded-lg bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary cursor-pointer"
+                    >
+                      Parse
+                    </button>
+                  )}
+                </div>
+
+                {speechSupported && (
+                  <button
+                    type="button"
+                    aria-label="Voice input"
+                    onClick={handleVoiceCapture}
+                    className={cn(
+                      "flex size-9 shrink-0 items-center justify-center rounded-2xl border transition-colors cursor-pointer",
+                      listening
+                        ? "border-danger bg-danger/15 text-danger animate-pulse"
+                        : "border-border bg-surface-high text-muted hover:text-foreground"
+                    )}
+                  >
+                    <Icon name="mic" size={18} />
+                  </button>
+                )}
+
+                <input
+                  ref={receiptInputRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) handleReceiptSelected(file);
+                    e.target.value = "";
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label="Scan receipt photo"
+                  disabled={scanningOcr}
+                  onClick={() => receiptInputRef.current?.click()}
+                  className="flex size-9 shrink-0 items-center justify-center rounded-2xl border border-border bg-surface-high text-muted hover:text-foreground disabled:opacity-50 cursor-pointer"
+                >
+                  <Icon name="photo_camera" size={18} />
+                </button>
+              </div>
+
+              {(ocrStatus || receiptImage) && (
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {receiptImage && (
+                      <button
+                        type="button"
+                        onClick={() => setZoomReceiptOpen(true)}
+                        className="shrink-0 overflow-hidden rounded-lg border border-border cursor-pointer"
+                      >
+                        <img
+                          src={receiptImage}
+                          alt="Receipt thumbnail"
+                          className="size-8 object-cover"
+                        />
+                      </button>
+                    )}
+                    <span className="truncate text-muted">
+                      {scanningOcr && ocrProgress !== null
+                        ? `${ocrStatus} ${ocrProgress}%`
+                        : ocrStatus ?? "Receipt attached"}
+                    </span>
+                  </div>
+                  {receiptImage && (
+                    <button
+                      type="button"
+                      aria-label="Remove receipt"
+                      onClick={() => {
+                        setReceiptImage(undefined);
+                        setOcrStatus(null);
+                      }}
+                      className="text-muted hover:text-danger cursor-pointer"
+                    >
+                      <Icon name="close" size={16} />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 1-Tap Templates Strip */}
+          {tab === "expense" && !editingTx && templates.length > 0 && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {templates.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => applyTemplate(tpl)}
+                  className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-high px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary/40 cursor-pointer"
+                >
+                  <Icon name={tpl.icon} size={15} className="text-primary" />
+                  <span>{tpl.name}</span>
+                  <span className="text-muted tabular-nums">
+                    {formatIDR(tpl.amount, { compact: true })}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Amount Display + Currency Toggle */}
+          <div className="rounded-3xl border border-border bg-surface-high px-4 py-3 text-center">
+            <div className="flex items-center justify-between text-[11px] text-muted">
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Entry currency"
+                  value={fxCurrency}
+                  onChange={(e) => {
+                    setFxCurrency(e.target.value as FXCurrency);
+                    setForeignAmountRaw("");
+                  }}
+                  className="rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] font-semibold text-foreground outline-none"
+                >
+                  {FX_CURRENCIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                {fxCurrency !== "IDR" && (
+                  <span className="tabular-nums">
+                    1 {fxCurrency} = {formatIDR(fxRates[fxCurrency] ?? 1)}
+                  </span>
+                )}
+              </div>
+              <span className="tabular-nums">
+                {fxCurrency === "IDR" && expr && expr !== String(parsedAmount) ? expr : ""}
+              </span>
+            </div>
+
+            {fxCurrency === "IDR" ? (
+              <p className="mt-1 text-3xl font-bold tracking-tight text-foreground tabular-nums">
+                {formatIDR(parsedAmount)}
+              </p>
+            ) : (
+              <div className="mt-2 space-y-1">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={foreignAmountRaw}
+                  onChange={(e) => setForeignAmountRaw(e.target.value)}
+                  placeholder={`Amount in ${fxCurrency}`}
+                  className="w-full rounded-xl border border-border bg-surface px-3 py-1.5 text-center text-xl font-bold text-foreground tabular-nums outline-none focus:border-primary"
+                />
+                <p className="text-xs font-semibold text-primary tabular-nums">
+                  = {formatIDR(parsedAmount)}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Custom Thumb IDR Numpad (shown in IDR mode) */}
+          {fxCurrency === "IDR" && (
+            <div className="grid grid-cols-4 gap-1.5">
+              <div className="col-span-3 grid grid-cols-3 gap-1.5">
+                {NUMPAD_KEYS.map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => handleKeyPress(key)}
+                    className="flex h-11 items-center justify-center rounded-2xl border border-border bg-surface-high text-base font-semibold text-foreground tabular-nums transition-transform duration-100 active:scale-95 cursor-pointer"
+                  >
+                    {key === "backspace" ? <Icon name="backspace" size={18} /> : key}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleKeyPress("+")}
+                  className="flex h-11 items-center justify-center rounded-2xl border border-border bg-surface-high text-base font-semibold text-primary active:scale-95 cursor-pointer"
+                >
+                  +
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpr("")}
+                  className="flex h-11 items-center justify-center rounded-2xl border border-border bg-surface-high text-xs font-semibold text-muted active:scale-95 cursor-pointer"
+                >
+                  CLR
+                </button>
+                <Button
+                  variant="primary"
+                  className="flex-1 rounded-2xl px-0"
+                  disabled={!canSubmit || saving}
+                  onClick={handleSave}
+                >
+                  <Icon name="check" size={22} />
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {/* Tab-Specific Selectors */}
+          <Tabs.Content value="expense" className="space-y-3 outline-none">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                {splitMode ? "Split Across Buckets" : "Bucket"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSplitMode((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer",
+                  splitMode
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-surface-high text-muted"
+                )}
+              >
+                <Icon name="call_split" size={14} />
+                <span>{splitMode ? "Split Active" : "Split Receipt"}</span>
+              </button>
+            </div>
+
+            {!splitMode ? (
+              <>
+                <div className="grid grid-cols-3 gap-2">
+                  {activeBuckets.map((b) => {
+                    const token = BUCKET_COLOR_TOKENS[b.color];
+                    const selected = bucketId === b.id;
+                    const rem = bucketRemainingMap.get(b.id) ?? 0;
+                    return (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => {
+                          setBucketId(b.id);
+                          setSubBucketId(undefined);
+                        }}
+                        className={cn(
+                          "rounded-2xl border p-2.5 text-left transition-colors cursor-pointer",
+                          selected
+                            ? cn(token.border, token.bgSoft)
+                            : "border-border bg-surface-high"
+                        )}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <Icon
+                            name={b.icon}
+                            size={16}
+                            className={selected ? token.text : "text-muted"}
+                          />
+                          <span className="truncate text-xs font-semibold text-foreground">
+                            {b.name}
+                          </span>
+                        </div>
+                        <p className="mt-1 truncate text-[11px] text-muted tabular-nums">
+                          {formatIDR(rem, { compact: true, masked })}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {availableSubBuckets.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {availableSubBuckets.map((sub) => (
+                      <button
+                        key={sub.id}
+                        type="button"
+                        onClick={() =>
+                          setSubBucketId((prev) => (prev === sub.id ? undefined : sub.id))
+                        }
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium cursor-pointer",
+                          subBucketId === sub.id
+                            ? "border-primary bg-primary/15 text-primary"
+                            : "border-border bg-surface-high text-muted"
+                        )}
+                      >
+                        <Icon name={sub.icon} size={14} />
+                        <span>{sub.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="space-y-2 rounded-2xl border border-border bg-surface-high p-3">
+                <div className="flex items-center justify-between text-xs tabular-nums">
+                  <span className="text-muted">Assigned</span>
+                  <span
+                    className={cn(
+                      "font-semibold",
+                      splitSum === parsedAmount ? "text-primary" : "text-warning"
+                    )}
+                  >
+                    {formatIDR(splitSum)} / {formatIDR(parsedAmount)}
+                  </span>
+                </div>
+                {activeBuckets.map((b) => (
+                  <div key={b.id} className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-foreground">{b.name}</span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const rest = Math.max(
+                            0,
+                            parsedAmount -
+                              (splitSum - parseIDRInput(splitAmounts[b.id] ?? ""))
+                          );
+                          setSplitAmounts((prev) => ({
+                            ...prev,
+                            [b.id]: String(rest),
+                          }));
+                        }}
+                        className="rounded-lg bg-surface px-2 py-1 text-[10px] font-medium text-primary cursor-pointer"
+                      >
+                        Rest
+                      </button>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        value={splitAmounts[b.id] ?? ""}
+                        onChange={(e) =>
+                          setSplitAmounts((prev) => ({
+                            ...prev,
+                            [b.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="0"
+                        className="w-24 rounded-xl border border-border bg-surface px-2.5 py-1 text-right text-xs font-semibold text-foreground tabular-nums outline-none"
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Tabs.Content>
+
+          <Tabs.Content value="income" className="space-y-3 outline-none">
+            <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5">
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  Auto-split by active %
+                </p>
+                <p className="text-xs text-muted">
+                  Distribute extra income across your buckets
+                </p>
+              </div>
+              <Switch.Root
+                checked={autoSplitIncome}
+                onCheckedChange={setAutoSplitIncome}
+                className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+              >
+                <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+              </Switch.Root>
+            </div>
+
+            {autoSplitIncome ? (
+              <div className="space-y-1.5 rounded-2xl border border-border bg-surface-high p-3 text-xs">
+                {incomePreview.map(({ bucket, amount }) => (
+                  <div key={bucket.id} className="flex items-center justify-between tabular-nums">
+                    <span className="text-muted">
+                      {bucket.name} ({bucket.percentage}%)
+                    </span>
+                    <span className="font-semibold text-primary">
+                      +{formatIDR(amount)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2">
+                {activeBuckets.map((b) => (
+                  <button
+                    key={b.id}
+                    type="button"
+                    onClick={() => setBucketId(b.id)}
+                    className={cn(
+                      "rounded-2xl border px-3 py-2 text-xs font-semibold cursor-pointer",
+                      bucketId === b.id
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border bg-surface-high text-foreground"
+                    )}
+                  >
+                    {b.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Tabs.Content>
+
+          <Tabs.Content value="transfer" className="space-y-3 outline-none">
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setTransferKind("bucket")}
+                className={cn(
+                  "rounded-2xl border py-2 text-xs font-semibold cursor-pointer",
+                  transferKind === "bucket"
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-surface-high text-muted"
+                )}
+              >
+                Bucket to Bucket
+              </button>
+              <button
+                type="button"
+                onClick={() => setTransferKind("wallet")}
+                className={cn(
+                  "rounded-2xl border py-2 text-xs font-semibold cursor-pointer",
+                  transferKind === "wallet"
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-surface-high text-muted"
+                )}
+              >
+                Wallet to Wallet
+              </button>
+            </div>
+
+            {transferKind === "bucket" ? (
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold uppercase text-muted">
+                    From Bucket
+                  </label>
+                  <select
+                    value={bucketId}
+                    onChange={(e) => setBucketId(e.target.value)}
+                    className="w-full rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs font-medium text-foreground outline-none"
+                  >
+                    {activeBuckets.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold uppercase text-muted">
+                    To Bucket
+                  </label>
+                  <select
+                    value={toBucketId}
+                    onChange={(e) => setToBucketId(e.target.value)}
+                    className="w-full rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs font-medium text-foreground outline-none"
+                  >
+                    {activeBuckets.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold uppercase text-muted">
+                    From Wallet
+                  </label>
+                  <select
+                    value={walletId}
+                    onChange={(e) => setWalletId(e.target.value)}
+                    className="w-full rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs font-medium text-foreground outline-none"
+                  >
+                    {wallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold uppercase text-muted">
+                    To Wallet
+                  </label>
+                  <select
+                    value={toWalletId}
+                    onChange={(e) => setToWalletId(e.target.value)}
+                    className="w-full rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs font-medium text-foreground outline-none"
+                  >
+                    {wallets.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+          </Tabs.Content>
+
+          {/* Wallet Pills + Note + Date */}
+          {!(tab === "transfer" && transferKind === "wallet") && (
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {wallets.map((w) => (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => setWalletId(w.id)}
+                  className={cn(
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium cursor-pointer",
+                    walletId === w.id
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-surface-high text-muted"
+                  )}
+                >
+                  <Icon name={w.icon} size={14} />
+                  <span>{w.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="grid grid-cols-3 gap-2">
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="Optional note..."
+              className="col-span-2 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
+            />
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="rounded-2xl border border-border bg-surface-high px-2.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
+            />
+          </div>
+
+          {/* Tags */}
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            {Array.from(new Set([...PRESET_TAGS, ...tags])).map((tag) => {
+              const active = tags.includes(tag);
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() =>
+                    setTags((prev) =>
+                      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+                    )
+                  }
+                  className={cn(
+                    "shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer",
+                    active
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-surface-high text-muted"
+                  )}
+                >
+                  #{tag}
+                </button>
+              );
+            })}
+            <input
+              type="text"
+              value={tagDraft}
+              onChange={(e) => setTagDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === ",") {
+                  e.preventDefault();
+                  const clean = tagDraft.replace(/^#/, "").trim().toLowerCase();
+                  if (clean && !tags.includes(clean)) {
+                    setTags((prev) => [...prev, clean]);
+                  }
+                  setTagDraft("");
+                }
+              }}
+              placeholder="+ #tag"
+              className="w-20 shrink-0 rounded-full border border-border bg-surface-high px-2.5 py-1 text-[11px] text-foreground outline-none focus:border-primary"
+            />
+          </div>
+
+          <Button
+            variant="primary"
+            size="lg"
+            className="w-full"
+            disabled={!canSubmit || saving}
+            onClick={handleSave}
+          >
+            <span>{saving ? "Saving..." : editingTx ? "Update Transaction" : "Save Entry"}</span>
+          </Button>
+        </Tabs.Root>
+      </Sheet>
+
+      {/* Receipt Zoom Sheet */}
+      <Sheet
+        open={zoomReceiptOpen && Boolean(receiptImage)}
+        onOpenChange={setZoomReceiptOpen}
+        title="Attached Receipt"
+      >
+        {receiptImage && (
+          <img
+            src={receiptImage}
+            alt="Receipt preview"
+            className="w-full rounded-2xl border border-border object-contain"
+          />
+        )}
+      </Sheet>
+    </>
+  );
+}

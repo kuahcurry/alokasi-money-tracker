@@ -1,0 +1,175 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_BUCKETS, DEFAULT_SETTINGS, DEFAULT_SUB_BUCKETS, DEFAULT_WALLETS } from "@/db/seed";
+import type { FixedCost, Transaction } from "@/db/types";
+import {
+  allocateByPercentage,
+  autoBalancePercentages,
+  computeCycleSummary,
+  computeRolloverOutcome,
+  validatePercentages,
+} from "../allocator";
+import { getCycleWindow } from "../cycle";
+
+describe("allocateByPercentage", () => {
+  it("distributes exact integer IDR using Largest Remainder Method", () => {
+    const result = allocateByPercentage(100_001, [
+      { id: "a", percentage: 33.33 },
+      { id: "b", percentage: 33.33 },
+      { id: "c", percentage: 33.34 },
+    ]);
+    const total = result.a + result.b + result.c;
+    expect(total).toBe(100_001);
+  });
+
+  it("validates and auto-balances percentages to 100%", () => {
+    expect(validatePercentages([50, 30, 20]).isValid).toBe(true);
+    expect(validatePercentages([50, 30, 10]).remaining).toBe(10);
+
+    const balanced = autoBalancePercentages([
+      { id: "a", percentage: 40 },
+      { id: "b", percentage: 20 },
+      { id: "c", percentage: 20 },
+    ]);
+    expect(balanced.a + balanced.b + balanced.c).toBe(100);
+  });
+});
+
+describe("computeCycleSummary & rollover", () => {
+  const cycle = getCycleWindow(new Date(2026, 11, 15), "monthly", 1);
+
+  it("handles fixed-first deductions, split expenses, extra income, and bucket transfers", () => {
+    const fixedCosts: FixedCost[] = [
+      { id: "fc_1", name: "Internet", amount: 300_000, dueDay: 5, walletId: "w_bank", active: true },
+    ];
+
+    const txs: Transaction[] = [
+      {
+        id: "tx_1",
+        cycleKey: cycle.cycleKey,
+        date: "2026-12-05",
+        createdAt: 1,
+        type: "expense",
+        amount: 200_000,
+        splits: [
+          { bucketId: "b_needs", amount: 150_000 },
+          { bucketId: "b_wants", amount: 50_000 },
+        ],
+        walletId: "w_ewallet",
+        note: "Groceries + snack",
+        tags: [],
+      },
+      {
+        id: "tx_2",
+        cycleKey: cycle.cycleKey,
+        date: "2026-12-06",
+        createdAt: 2,
+        type: "extra_income",
+        amount: 1_000_000,
+        autoSplitIncome: true,
+        walletId: "w_bank",
+        note: "Freelance",
+        tags: [],
+      },
+      {
+        id: "tx_3",
+        cycleKey: cycle.cycleKey,
+        date: "2026-12-07",
+        createdAt: 3,
+        type: "bucket_transfer",
+        amount: 100_000,
+        fromBucketId: "b_wants",
+        toBucketId: "b_needs",
+        walletId: "w_bank",
+        note: "Reallocate",
+        tags: [],
+      },
+    ];
+
+    const summary = computeCycleSummary({
+      settings: { ...DEFAULT_SETTINGS, monthlyAllowance: 3_300_000, fixedFirstMode: true },
+      cycle,
+      buckets: DEFAULT_BUCKETS,
+      subBuckets: DEFAULT_SUB_BUCKETS,
+      fixedCosts,
+      wallets: DEFAULT_WALLETS,
+      cycleTransactions: txs,
+      allTransactions: txs,
+    });
+
+    expect(summary.fixedTotal).toBe(300_000);
+    expect(summary.distributableAllowance).toBe(3_000_000);
+
+    const needs = summary.bucketStats.find((b) => b.bucket.id === "b_needs")!;
+    // Base 50% of 3jt = 1.5jt + 50% of 1jt income = 500rb + 100rb transfer = 2.1jt; spent 150rb => 1.95jt
+    expect(needs.allocated).toBe(1_500_000);
+    expect(needs.extraIncome).toBe(500_000);
+    expect(needs.transfersNet).toBe(100_000);
+    expect(needs.spent).toBe(150_000);
+    expect(needs.remaining).toBe(1_950_000);
+
+    const rollover = computeRolloverOutcome(summary, DEFAULT_BUCKETS);
+    // Needs has sweep_savings, Wants has reset, Savings has carry_over
+    expect(rollover.nextCarryOvers["b_needs"]).toBe(0);
+    expect(rollover.nextCarryOvers["b_wants"]).toBe(0);
+    expect(rollover.sweptTotal).toBe(1_950_000);
+    expect(rollover.nextCarryOvers["b_savings"]).toBe(
+      summary.bucketStats.find((b) => b.bucket.id === "b_savings")!.remaining + 1_950_000
+    );
+  });
+
+  it("triggers threshold statuses at 75%, 90%, and 100%+", () => {
+    const txs: Transaction[] = [
+      {
+        id: "tx_w75",
+        cycleKey: cycle.cycleKey,
+        date: "2026-12-05",
+        createdAt: 1,
+        type: "expense",
+        amount: 1_150_000, // ~76.7% of 1.5jt Needs
+        bucketId: "b_needs",
+        walletId: "w_cash",
+        note: "Needs spend",
+        tags: [],
+      },
+      {
+        id: "tx_w90",
+        cycleKey: cycle.cycleKey,
+        date: "2026-12-05",
+        createdAt: 2,
+        type: "expense",
+        amount: 820_000, // ~91.1% of 900k Wants
+        bucketId: "b_wants",
+        walletId: "w_cash",
+        note: "Wants spend",
+        tags: [],
+      },
+      {
+        id: "tx_over",
+        cycleKey: cycle.cycleKey,
+        date: "2026-12-05",
+        createdAt: 3,
+        type: "expense",
+        amount: 700_000, // > 600k Savings
+        bucketId: "b_savings",
+        walletId: "w_cash",
+        note: "Over spend",
+        tags: [],
+      },
+    ];
+
+    const summary = computeCycleSummary({
+      settings: { ...DEFAULT_SETTINGS, monthlyAllowance: 3_000_000 },
+      cycle,
+      buckets: DEFAULT_BUCKETS,
+      subBuckets: DEFAULT_SUB_BUCKETS,
+      fixedCosts: [],
+      wallets: DEFAULT_WALLETS,
+      cycleTransactions: txs,
+      allTransactions: txs,
+    });
+
+    expect(summary.bucketStats.find((b) => b.bucket.id === "b_needs")?.status).toBe("warn75");
+    expect(summary.bucketStats.find((b) => b.bucket.id === "b_wants")?.status).toBe("warn90");
+    expect(summary.bucketStats.find((b) => b.bucket.id === "b_savings")?.status).toBe("over");
+  });
+});
