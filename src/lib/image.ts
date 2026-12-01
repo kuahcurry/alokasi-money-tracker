@@ -22,8 +22,8 @@ function loadImageElement(file: File): Promise<HTMLImageElement> {
 
 export async function compressReceiptImage(
   file: File,
-  maxWidth = 1000,
-  quality = 0.72
+  maxWidth = 1200,
+  quality = 0.8
 ): Promise<CompressedReceipt> {
   const img = await loadImageElement(file);
   const scale = img.width > maxWidth ? maxWidth / img.width : 1;

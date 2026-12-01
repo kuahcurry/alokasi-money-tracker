@@ -30,10 +30,18 @@ export function Sheet({
 }: SheetProps) {
   const contentRef = React.useRef<HTMLDivElement>(null);
   const overlayRef = React.useRef<HTMLDivElement>(null);
-  const bodyRef = React.useRef<HTMLDivElement>(null);
+  const bodyRef = React.useRef<HTMLDivElement | null>(null);
+  const [bodyEl, setBodyEl] = React.useState<HTMLDivElement | null>(null);
   const rafRef = React.useRef<number | null>(null);
+  const latestDyRef = React.useRef(0);
+  const lastOverlayOpacityRef = React.useRef("");
   const closeTimerRef = React.useRef<number | null>(null);
   const springTimerRef = React.useRef<number | null>(null);
+
+  const setBodyNode = React.useCallback((node: HTMLDivElement | null) => {
+    bodyRef.current = node;
+    setBodyEl(node);
+  }, []);
 
   const dragStateRef = React.useRef<{
     active: boolean;
@@ -42,6 +50,8 @@ export function Sheet({
     startTime: number;
     currentY: number;
     source: "handle" | "body";
+    canPullDown: boolean;
+    canStretchUp: boolean;
   }>({
     active: false,
     pointerId: null,
@@ -49,6 +59,8 @@ export function Sheet({
     startTime: 0,
     currentY: 0,
     source: "handle",
+    canPullDown: false,
+    canStretchUp: false,
   });
 
   const cancelPendingRaf = React.useCallback(() => {
@@ -72,6 +84,8 @@ export function Sheet({
   const resetTransformsForOpen = React.useCallback(() => {
     cancelPendingRaf();
     clearTimers();
+    latestDyRef.current = 0;
+    lastOverlayOpacityRef.current = "";
     const content = contentRef.current;
     const overlay = overlayRef.current;
     if (content) {
@@ -104,28 +118,28 @@ export function Sheet({
   }, [cancelPendingRaf, clearTimers]);
 
   const scheduleDragRender = React.useCallback((dy: number) => {
-    cancelPendingRaf();
+    latestDyRef.current = dy;
+    if (rafRef.current !== null) return;
     rafRef.current = window.requestAnimationFrame(() => {
       rafRef.current = null;
       const content = contentRef.current;
       const overlay = overlayRef.current;
       if (!content) return;
 
-      if (dy >= 0) {
-        content.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0)`;
-        if (overlay) {
-          const fade = Math.max(0.12, 1 - dy / 340);
-          overlay.style.opacity = fade.toFixed(3);
-        }
-      } else {
-        const stretch = elasticUp(dy, 42);
-        content.style.transform = `translate3d(0, ${stretch.toFixed(1)}px, 0)`;
-        if (overlay) {
-          overlay.style.opacity = "1";
+      const curDy = latestDyRef.current;
+      const y = curDy >= 0 ? curDy : elasticUp(curDy, 38);
+      content.style.transform = `translate3d(0, ${y.toFixed(1)}px, 0)`;
+
+      if (overlay) {
+        const nextOpacity =
+          curDy >= 0 ? Math.max(0.12, 1 - curDy / 340).toFixed(3) : "1";
+        if (nextOpacity !== lastOverlayOpacityRef.current) {
+          lastOverlayOpacityRef.current = nextOpacity;
+          overlay.style.opacity = nextOpacity;
         }
       }
     });
-  }, [cancelPendingRaf]);
+  }, []);
 
   const finishDrag = (cancelled = false) => {
     const state = dragStateRef.current;
@@ -143,6 +157,8 @@ export function Sheet({
     const content = contentRef.current;
     const overlay = overlayRef.current;
     state.currentY = 0;
+    latestDyRef.current = 0;
+    lastOverlayOpacityRef.current = "";
 
     if (shouldClose && content) {
       void triggerHaptic("light");
@@ -189,12 +205,16 @@ export function Sheet({
     }
   };
 
+  const finishDragRef = React.useRef(finishDrag);
+  finishDragRef.current = finishDrag;
+
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
     const content = contentRef.current;
     if (!content) return;
 
     clearTimers();
+    lastOverlayOpacityRef.current = "";
     e.currentTarget.setPointerCapture(e.pointerId);
     content.style.animation = "none";
     content.style.transition = "none";
@@ -210,6 +230,8 @@ export function Sheet({
       startTime: Date.now(),
       currentY: 0,
       source: "handle",
+      canPullDown: true,
+      canStretchUp: true,
     };
   };
 
@@ -231,48 +253,103 @@ export function Sheet({
     finishDrag(false);
   };
 
-  const handleBodyTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length !== 1) return;
-    if ((bodyRef.current?.scrollTop ?? 0) > 2) return;
-    dragStateRef.current = {
-      active: false,
-      pointerId: null,
-      startY: e.touches[0].clientY,
-      startTime: Date.now(),
-      currentY: 0,
-      source: "body",
-    };
-  };
+  React.useEffect(() => {
+    if (!bodyEl) return;
 
-  const handleBodyTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    const state = dragStateRef.current;
-    if (state.source !== "body" || e.touches.length !== 1) return;
-    const dy = e.touches[0].clientY - state.startY;
-    if (!state.active) {
-      if ((bodyRef.current?.scrollTop ?? 0) <= 0 && dy > 8) {
-        clearTimers();
-        state.active = true;
-        if (contentRef.current) {
-          contentRef.current.style.animation = "none";
-          contentRef.current.style.transition = "none";
-        }
-        if (overlayRef.current) {
-          overlayRef.current.style.animation = "none";
-          overlayRef.current.style.transition = "none";
-        }
-      } else {
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('input, textarea, select, [role="slider"]')) {
+        dragStateRef.current.source = "handle";
         return;
       }
-    }
-    state.currentY = Math.max(0, dy);
-    scheduleDragRender(state.currentY);
-  };
 
-  const handleBodyTouchEnd = () => {
-    if (dragStateRef.current.source === "body" && dragStateRef.current.active) {
-      finishDrag(false);
-    }
-  };
+      const canPullDown = bodyEl.scrollTop <= 2;
+      const isShort = bodyEl.scrollHeight <= bodyEl.clientHeight + 2;
+      const atBottom =
+        bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 2;
+      const canStretchUp = isShort || atBottom;
+
+      if (!canPullDown && !canStretchUp) {
+        dragStateRef.current.source = "handle";
+        return;
+      }
+
+      dragStateRef.current = {
+        active: false,
+        pointerId: null,
+        startY: e.touches[0].clientY,
+        startTime: Date.now(),
+        currentY: 0,
+        source: "body",
+        canPullDown,
+        canStretchUp,
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const state = dragStateRef.current;
+      if (state.source !== "body" || e.touches.length !== 1) return;
+
+      const touchY = e.touches[0].clientY;
+      const dy = touchY - state.startY;
+
+      if (!state.active) {
+        const pullDownEngage =
+          state.canPullDown && dy > 8 && bodyEl.scrollTop <= 0;
+        const isShort = bodyEl.scrollHeight <= bodyEl.clientHeight + 2;
+        const atBottom =
+          bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 2;
+        const stretchUpEngage = state.canStretchUp && dy < -8 && (isShort || atBottom);
+
+        if (pullDownEngage || stretchUpEngage) {
+          clearTimers();
+          lastOverlayOpacityRef.current = "";
+          state.active = true;
+          state.startY = touchY;
+          state.startTime = Date.now();
+          state.currentY = 0;
+          if (contentRef.current) {
+            contentRef.current.style.animation = "none";
+            contentRef.current.style.transition = "none";
+          }
+          if (overlayRef.current) {
+            overlayRef.current.style.animation = "none";
+            overlayRef.current.style.transition = "none";
+          }
+          if (e.cancelable) e.preventDefault();
+          return;
+        }
+        return;
+      }
+
+      if (e.cancelable) e.preventDefault();
+      state.currentY = dy;
+      scheduleDragRender(dy);
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const state = dragStateRef.current;
+      if (state.source === "body" && state.active) {
+        finishDragRef.current(e.type === "touchcancel");
+      }
+      if (state.source === "body") {
+        state.source = "handle";
+      }
+    };
+
+    bodyEl.addEventListener("touchstart", onTouchStart, { passive: true });
+    bodyEl.addEventListener("touchmove", onTouchMove, { passive: false });
+    bodyEl.addEventListener("touchend", onTouchEnd, { passive: true });
+    bodyEl.addEventListener("touchcancel", onTouchEnd, { passive: true });
+
+    return () => {
+      bodyEl.removeEventListener("touchstart", onTouchStart);
+      bodyEl.removeEventListener("touchmove", onTouchMove);
+      bodyEl.removeEventListener("touchend", onTouchEnd);
+      bodyEl.removeEventListener("touchcancel", onTouchEnd);
+    };
+  }, [bodyEl, clearTimers, scheduleDragRender]);
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -328,12 +405,8 @@ export function Sheet({
           </div>
 
           <div
-            ref={bodyRef}
-            onTouchStart={handleBodyTouchStart}
-            onTouchMove={handleBodyTouchMove}
-            onTouchEnd={handleBodyTouchEnd}
-            onTouchCancel={handleBodyTouchEnd}
-            className="flex-1 overflow-y-auto px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4"
+            ref={setBodyNode}
+            className="flex-1 overflow-y-auto overscroll-y-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4"
           >
             {children}
           </div>

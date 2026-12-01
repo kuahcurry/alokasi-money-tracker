@@ -34,7 +34,7 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             APP_VER="${GITHUB_REF_NAME#v}"
           else
-            APP_VER="1.0.${GITHUB_RUN_NUMBER}"
+            APP_VER=$(node -p "require('./package.json').version")
           fi
           echo "version=${APP_VER}" >> $GITHUB_OUTPUT
           echo "code=${GITHUB_RUN_NUMBER}" >> $GITHUB_OUTPUT

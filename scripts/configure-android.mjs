@@ -66,6 +66,17 @@ if (fs.existsSync(manifestPath)) {
     manifest = manifest.replace("</activity>", `${deepLinkFilter}\n        </activity>`);
   }
 
+  if (!manifest.includes("android.intent.action.SEND")) {
+    const shareFilter = [
+      "            <intent-filter>",
+      '                <action android:name="android.intent.action.SEND" />',
+      '                <category android:name="android.intent.category.DEFAULT" />',
+      '                <data android:mimeType="image/*" />',
+      "            </intent-filter>",
+    ].join("\n");
+    manifest = manifest.replace("</activity>", `${shareFilter}\n        </activity>`);
+  }
+
   if (!manifest.includes("android.app.shortcuts")) {
     const shortcutMeta = [
       "            <meta-data",
@@ -236,6 +247,7 @@ public class UpdateFileProvider extends FileProvider {
 `,
     "java/app/alokasi/tracker/MainActivity.java": `package app.alokasi.tracker;
 
+import android.content.Intent;
 import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 
@@ -244,16 +256,28 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
+        AppUpdaterPlugin.handleSharedIntent(this, getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        AppUpdaterPlugin.handleSharedIntent(this, intent);
     }
 }
 `,
     "java/app/alokasi/tracker/AppUpdaterPlugin.java": `package app.alokasi.tracker;
 
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Base64;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -261,6 +285,7 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -271,6 +296,117 @@ import java.nio.charset.StandardCharsets;
 
 @CapacitorPlugin(name = "AppUpdater")
 public class AppUpdaterPlugin extends Plugin {
+    private static final Object SHARED_LOCK = new Object();
+    private static volatile AppUpdaterPlugin activeInstance;
+    private static volatile JSObject pendingSharedReceipt = null;
+
+    @Override
+    public void load() {
+        super.load();
+        activeInstance = this;
+    }
+
+    public static void handleSharedIntent(Context context, Intent intent) {
+        if (context == null || intent == null) return;
+        if (!Intent.ACTION_SEND.equals(intent.getAction())) return;
+        String mime = intent.getType();
+        if (mime == null || !mime.startsWith("image/")) return;
+
+        @SuppressWarnings("deprecation")
+        Uri streamUri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (streamUri == null && intent.getClipData() != null && intent.getClipData().getItemCount() > 0) {
+            streamUri = intent.getClipData().getItemAt(0).getUri();
+        }
+        if (streamUri == null) return;
+
+        intent.setAction(null);
+        final Context appCtx = context.getApplicationContext();
+        final Uri targetUri = streamUri;
+
+        new Thread(() -> {
+            try {
+                BitmapFactory.Options bounds = new BitmapFactory.Options();
+                bounds.inJustDecodeBounds = true;
+                try (InputStream boundsStream = appCtx.getContentResolver().openInputStream(targetUri)) {
+                    if (boundsStream == null) return;
+                    BitmapFactory.decodeStream(boundsStream, null, bounds);
+                }
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return;
+
+                int inSampleSize = 1;
+                while ((bounds.outWidth / (inSampleSize * 2)) >= 1280
+                    || (bounds.outHeight / (inSampleSize * 2)) >= 2600) {
+                    if ((bounds.outWidth / (inSampleSize * 2)) < 900) break;
+                    inSampleSize *= 2;
+                }
+
+                BitmapFactory.Options decodeOpts = new BitmapFactory.Options();
+                decodeOpts.inSampleSize = inSampleSize;
+                Bitmap decoded;
+                try (InputStream imgStream = appCtx.getContentResolver().openInputStream(targetUri)) {
+                    if (imgStream == null) return;
+                    decoded = BitmapFactory.decodeStream(imgStream, null, decodeOpts);
+                }
+                if (decoded == null) return;
+
+                int w = decoded.getWidth();
+                int h = decoded.getHeight();
+                float scale = Math.min(
+                    w > 1280 ? 1280f / w : 1f,
+                    h > 2400 ? 2400f / h : 1f
+                );
+                Bitmap finalBitmap = decoded;
+                if (scale < 1f) {
+                    int targetW = Math.max(1, Math.round(w * scale));
+                    int targetH = Math.max(1, Math.round(h * scale));
+                    finalBitmap = Bitmap.createScaledBitmap(decoded, targetW, targetH, true);
+                    if (finalBitmap != decoded) {
+                        decoded.recycle();
+                    }
+                }
+
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, 82, baos);
+                finalBitmap.recycle();
+
+                String base64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP);
+                JSObject payload = new JSObject();
+                payload.put("base64", base64);
+                payload.put("mimeType", "image/jpeg");
+                payload.put("dataUrl", "data:image/jpeg;base64," + base64);
+                payload.put("receivedAt", System.currentTimeMillis());
+
+                synchronized (SHARED_LOCK) {
+                    pendingSharedReceipt = payload;
+                }
+                AppUpdaterPlugin instance = activeInstance;
+                if (instance != null) {
+                    instance.emitSharedReceipt(payload);
+                }
+            } catch (Exception ignored) {
+                // Ignore unreadable shared image URI
+            }
+        }).start();
+    }
+
+    private void emitSharedReceipt(JSObject payload) {
+        notifyListeners("sharedReceipt", payload);
+    }
+
+    @PluginMethod
+    public void consumePendingSharedReceipt(PluginCall call) {
+        JSObject receipt;
+        synchronized (SHARED_LOCK) {
+            receipt = pendingSharedReceipt;
+            pendingSharedReceipt = null;
+        }
+        JSObject ret = new JSObject();
+        if (receipt != null) {
+            ret.put("receipt", receipt);
+        }
+        call.resolve(ret);
+    }
+
     private static boolean isAllowedHost(String host) {
         if (host == null) return false;
         String lower = host.toLowerCase();
@@ -559,7 +695,7 @@ if (fs.existsSync(buildGradlePath)) {
   let gradle = fs.readFileSync(buildGradlePath, "utf8");
 
   const versionCode = process.env.ANDROID_VERSION_CODE || "1";
-  const versionName = process.env.ANDROID_VERSION_NAME || "1.0.0";
+  const versionName = process.env.ANDROID_VERSION_NAME || "0.1.1";
 
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
   gradle = gradle.replace(

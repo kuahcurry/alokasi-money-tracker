@@ -146,27 +146,27 @@
 }
 
 .glass-sheet {
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.97);
   border-top: 1px solid rgba(15, 17, 21, 0.08);
   border-left: 1px solid rgba(15, 17, 21, 0.06);
   border-right: 1px solid rgba(15, 17, 21, 0.06);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-  backdrop-filter: blur(10px) saturate(140%);
   box-shadow:
     0 -12px 32px rgba(0, 0, 0, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.7);
 }
 
 .dark .glass-sheet {
-  background: rgba(14, 14, 19, 0.94);
+  background: rgba(14, 14, 19, 0.97);
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   border-left: 1px solid rgba(255, 255, 255, 0.08);
   border-right: 1px solid rgba(255, 255, 255, 0.08);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-  backdrop-filter: blur(10px) saturate(140%);
   box-shadow:
     0 -16px 36px rgba(0, 0, 0, 0.75),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.sheet-content {
+  contain: layout style;
 }
 
 .sheet-content::after {
@@ -176,12 +176,12 @@
   right: -1px;
   top: 100%;
   height: 72px;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.97);
   pointer-events: none;
 }
 
 .dark .sheet-content::after {
-  background: rgba(14, 14, 19, 0.94);
+  background: rgba(14, 14, 19, 0.97);
 }
 
 .glass-hero {

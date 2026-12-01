@@ -1846,6 +1846,18 @@ export function SettingsView({
           <Button variant="primary" className="w-full" onClick={handleSaveOcr}>
             <span>Save OCR Preferences</span>
           </Button>
+
+          <div className="rounded-2xl border border-border bg-surface-high p-3 text-[11px] leading-relaxed text-muted">
+            <p className="font-semibold text-foreground">
+              Share Directly from M-Banking &amp; E-Wallets
+            </p>
+            <p className="mt-1">
+              After paying in BRImo, BNI/wondr, BSI/BYOND, SeaBank, BCA, Mandiri,
+              DANA, GoPay, or Gallery, tap <strong className="text-foreground">Share</strong>{" "}
+              and select <strong className="text-foreground">Alokasi</strong> to auto-fill
+              amount, wallet, merchant, date, and bucket in Quick Log.
+            </p>
+          </div>
         </div>
       </Sheet>
 

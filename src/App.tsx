@@ -20,8 +20,11 @@ import { setFeedbackPrefs, triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
 import {
   checkForApkUpdate,
+  consumePendingSharedReceipt,
   getInstalledAppVersion,
+  onSharedReceipt,
   type ApkUpdateInfo,
+  type SharedReceiptPayload,
 } from "@/lib/updater";
 import { cn } from "@/lib/utils";
 import { DEFAULT_UPDATE_REPO } from "@/lib/version";
@@ -73,6 +76,8 @@ export default function App() {
     undefined
   );
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [pendingSharedReceipt, setPendingSharedReceipt] =
+    useState<SharedReceiptPayload | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [celebrationKey, setCelebrationKey] = useState(0);
   const [locked, setLocked] = useState(false);
@@ -84,6 +89,7 @@ export default function App() {
   const activeTabRef = useRef<NavTab>("home");
   const quickAddOpenRef = useRef(false);
   const lastBackPressRef = useRef(0);
+  const lastSharedReceiptAtRef = useRef<number | null>(null);
 
   activeTabRef.current = activeTab;
   quickAddOpenRef.current = quickAddOpen;
@@ -175,10 +181,31 @@ export default function App() {
 
     let urlHandle: { remove: () => Promise<void> } | null = null;
     let stateHandle: { remove: () => Promise<void> } | null = null;
+    let removeShareListener: (() => void) | null = null;
+
+    const handleIncomingSharedReceipt = (receipt: SharedReceiptPayload | null) => {
+      if (!receipt || lastSharedReceiptAtRef.current === receipt.receivedAt) {
+        return;
+      }
+      lastSharedReceiptAtRef.current = receipt.receivedAt;
+      setPendingSharedReceipt(receipt);
+      setEditingTx(null);
+      setQuickAddTab("expense");
+      setQuickAddOpen(true);
+    };
 
     CapApp.getLaunchUrl()
       .then((res) => openQuickAddFromUrl(res?.url))
       .catch(() => {});
+
+    void consumePendingSharedReceipt().then(handleIncomingSharedReceipt);
+
+    void onSharedReceipt((receipt) => {
+      void consumePendingSharedReceipt();
+      handleIncomingSharedReceipt(receipt);
+    }).then((unsub) => {
+      removeShareListener = unsub;
+    });
 
     CapApp.addListener("appUrlOpen", (event) => {
       openQuickAddFromUrl(event.url);
@@ -186,8 +213,11 @@ export default function App() {
       urlHandle = h;
     });
 
-    CapApp.addListener("appStateChange", () => {
+    CapApp.addListener("appStateChange", (state) => {
       void runGistAutoSyncNow();
+      if (state.isActive) {
+        void consumePendingSharedReceipt().then(handleIncomingSharedReceipt);
+      }
     }).then((h) => {
       stateHandle = h;
     });
@@ -195,6 +225,7 @@ export default function App() {
     return () => {
       void urlHandle?.remove();
       void stateHandle?.remove();
+      removeShareListener?.();
     };
   }, []);
 
@@ -532,6 +563,8 @@ export default function App() {
         initialTab={quickAddTab}
         initialBucketId={quickAddBucketId}
         editingTx={editingTx}
+        sharedReceipt={pendingSharedReceipt}
+        onConsumeSharedReceipt={() => setPendingSharedReceipt(null)}
         cycleKey={cycleWindow.cycleKey}
         settings={settings}
         activeBuckets={activeBuckets}

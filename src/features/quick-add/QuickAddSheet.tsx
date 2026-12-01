@@ -37,10 +37,15 @@ import { triggerHaptic } from "@/lib/haptics";
 import { compressReceiptImage } from "@/lib/image";
 import { extractLearnableKeyword, matchMerchantRule } from "@/lib/merchantRules";
 import { parseNaturalExpense } from "@/lib/nlp";
-import { scanReceipt } from "@/lib/ocr";
+import {
+  matchBucketFromHint,
+  matchWalletFromHint,
+  scanReceipt,
+} from "@/lib/ocr";
 import { computePatunganSplit } from "@/lib/patungan";
 import { captureVoiceTranscript, isVoiceInputAvailable } from "@/lib/speech";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
+import type { SharedReceiptPayload } from "@/lib/updater";
 import { cn, getTodayISO } from "@/lib/utils";
 
 interface QuickAddSheetProps {
@@ -49,6 +54,8 @@ interface QuickAddSheetProps {
   initialTab?: "expense" | "income" | "transfer";
   initialBucketId?: string;
   editingTx?: Transaction | null;
+  sharedReceipt?: SharedReceiptPayload | null;
+  onConsumeSharedReceipt?: () => void;
   cycleKey: string;
   settings: AppSettings;
   activeBuckets: Bucket[];
@@ -85,6 +92,8 @@ export function QuickAddSheet({
   initialTab = "expense",
   initialBucketId,
   editingTx,
+  sharedReceipt,
+  onConsumeSharedReceipt,
   cycleKey,
   settings,
   activeBuckets,
@@ -97,6 +106,7 @@ export function QuickAddSheet({
   onSaved,
 }: QuickAddSheetProps) {
   const receiptInputRef = useRef<HTMLInputElement>(null);
+  const processedSharedAtRef = useRef<number | null>(null);
 
   const [tab, setTab] = useState<"expense" | "income" | "transfer">(initialTab);
   const [expr, setExpr] = useState("");
@@ -433,50 +443,136 @@ export function QuickAddSheet({
     }
   };
 
+  const runReceiptOcr = async (
+    image: { dataUrl: string; base64: string; mimeType: string },
+    opts?: { overwriteNote?: boolean }
+  ) => {
+    setScanningOcr(true);
+    setOcrProgress(0);
+    setReceiptImage(image.dataUrl);
+    setOcrStatus(
+      settings.ocrEngine === "gemini" && settings.geminiApiKey
+        ? "Analyzing receipt with Gemini Vision..."
+        : "Scanning receipt offline..."
+    );
+
+    try {
+      const res = await scanReceipt(image, {
+        engine: settings.ocrEngine ?? "offline",
+        geminiApiKey: settings.geminiApiKey,
+        context: {
+          walletNames: wallets.map((w) => w.name),
+          bucketNames: activeBuckets.map((b) => b.name),
+        },
+        onProgress: (pct) => setOcrProgress(pct),
+      });
+
+      setFxCurrency("IDR");
+      setSplitMode(false);
+
+      const srcWalletId = matchWalletFromHint(res.sourceBank, wallets);
+      const dstWalletId = matchWalletFromHint(res.destinationBank, wallets);
+      const isWalletTransfer =
+        res.transactionType === "wallet_transfer" &&
+        Boolean(srcWalletId && dstWalletId && srcWalletId !== dstWalletId);
+
+      if (isWalletTransfer && srcWalletId && dstWalletId) {
+        setTab("transfer");
+        setTransferKind("wallet");
+        setWalletId(srcWalletId);
+        setToWalletId(dstWalletId);
+      } else if (res.transactionType === "income") {
+        setTab("income");
+        const resolvedIncomeWallet = dstWalletId ?? srcWalletId;
+        if (resolvedIncomeWallet) {
+          setWalletId(resolvedIncomeWallet);
+        }
+      } else {
+        setTab("expense");
+        if (srcWalletId) {
+          setWalletId(srcWalletId);
+        }
+
+        const matchedRule = res.merchant
+          ? matchMerchantRule(res.merchant, merchantRules)
+          : null;
+        if (matchedRule) {
+          setBucketId(matchedRule.bucketId);
+          setSubBucketId(matchedRule.subBucketId);
+          setMatchedRuleBucket(
+            activeBuckets.find((b) => b.id === matchedRule.bucketId)?.name ?? null
+          );
+          if (!srcWalletId && matchedRule.walletId) {
+            setWalletId(matchedRule.walletId);
+          }
+        } else {
+          const bucketFromHint = matchBucketFromHint(res.suggestedBucket, activeBuckets);
+          if (bucketFromHint) {
+            setBucketId(bucketFromHint);
+            setSubBucketId(undefined);
+          } else if (res.suggestedKeyword || res.merchant) {
+            const hint = parseNaturalExpense(
+              res.suggestedKeyword || res.merchant,
+              activeBuckets,
+              subBuckets,
+              wallets
+            );
+            if (hint.bucketId) setBucketId(hint.bucketId);
+            if (hint.subBucketId) setSubBucketId(hint.subBucketId);
+          }
+        }
+      }
+
+      if (res.amount > 0) setExpr(String(res.amount));
+      if (res.merchant && (opts?.overwriteNote || !note.trim())) {
+        setNote(res.merchant);
+      }
+      if (res.date) setDate(res.date);
+
+      const engineLabel =
+        res.engineUsed === "gemini" ? "Gemini Vision" : "Offline OCR";
+      const bankLabel =
+        wallets.find((w) => w.id === (srcWalletId ?? dstWalletId))?.name ??
+        res.sourceBank;
+      const feeSuffix = res.adminFee
+        ? ` (incl. ${formatIDR(res.adminFee)} fee)`
+        : "";
+
+      if (res.amount > 0) {
+        setOcrStatus(
+          bankLabel
+            ? `${engineLabel} · ${bankLabel} · ${formatIDR(res.amount)}${feeSuffix}`
+            : `${engineLabel} · ${formatIDR(res.amount)}${feeSuffix}`
+        );
+      } else {
+        setOcrStatus(`Attached receipt (${engineLabel} found no total)`);
+      }
+    } catch (err) {
+      setOcrStatus(err instanceof Error ? err.message : "OCR scan failed");
+    } finally {
+      setScanningOcr(false);
+      setOcrProgress(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!open || !sharedReceipt) return;
+    if (processedSharedAtRef.current === sharedReceipt.receivedAt) return;
+    processedSharedAtRef.current = sharedReceipt.receivedAt;
+    onConsumeSharedReceipt?.();
+    void runReceiptOcr(sharedReceipt, { overwriteNote: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, sharedReceipt]);
+
   const handleReceiptSelected = async (file: File) => {
     setScanningOcr(true);
     setOcrProgress(0);
     setOcrStatus("Compressing receipt...");
     try {
       const compressed = await compressReceiptImage(file);
-      setReceiptImage(compressed.dataUrl);
-      setOcrStatus(
-        settings.ocrEngine === "gemini" && settings.geminiApiKey
-          ? "Scanning with Gemini Vision..."
-          : "Scanning receipt offline..."
-      );
-
-      const res = await scanReceipt(compressed, {
-        engine: settings.ocrEngine ?? "offline",
-        geminiApiKey: settings.geminiApiKey,
-        onProgress: (pct) => setOcrProgress(pct),
-      });
-
-      setFxCurrency("IDR");
-      setTab("expense");
-      if (res.amount > 0) setExpr(String(res.amount));
-      if (res.merchant && !note) setNote(res.merchant);
-      if (res.date) setDate(res.date);
-
-      if (res.suggestedKeyword) {
-        const hint = parseNaturalExpense(
-          res.suggestedKeyword,
-          activeBuckets,
-          subBuckets,
-          wallets
-        );
-        if (hint.bucketId) setBucketId(hint.bucketId);
-        if (hint.subBucketId) setSubBucketId(hint.subBucketId);
-      }
-
-      setOcrStatus(
-        res.amount > 0
-          ? `Detected ${formatIDR(res.amount)} (${res.engineUsed})`
-          : `Attached receipt (${res.engineUsed} found no total)`
-      );
+      await runReceiptOcr(compressed, { overwriteNote: false });
     } catch (err) {
       setOcrStatus(err instanceof Error ? err.message : "OCR scan failed");
-    } finally {
       setScanningOcr(false);
       setOcrProgress(null);
     }

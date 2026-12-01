@@ -13,6 +13,13 @@ export interface ApkDownloadProgress {
   totalBytes: number;
 }
 
+export interface SharedReceiptPayload {
+  dataUrl: string;
+  base64: string;
+  mimeType: string;
+  receivedAt: number;
+}
+
 export type ApkInstallStatus =
   | "installer_opened"
   | "permission_required"
@@ -21,6 +28,7 @@ export type ApkInstallStatus =
 interface AppUpdaterPlugin {
   getBuildInfo(): Promise<NativeBuildInfo>;
   openInstallPermissionSettings(): Promise<{ opened: boolean }>;
+  consumePendingSharedReceipt(): Promise<{ receipt?: SharedReceiptPayload | null }>;
   shareBackupToDrive(options: {
     json: string;
     filename: string;
@@ -31,6 +39,10 @@ interface AppUpdaterPlugin {
   addListener(
     eventName: "downloadProgress",
     listenerFunc: (progress: ApkDownloadProgress) => void
+  ): Promise<PluginListenerHandle>;
+  addListener(
+    eventName: "sharedReceipt",
+    listenerFunc: (receipt: SharedReceiptPayload) => void
   ): Promise<PluginListenerHandle>;
 }
 
@@ -64,6 +76,34 @@ export async function getInstalledAppVersion(): Promise<string> {
   const info = await getNativeBuildInfo();
   const nativeVer = info?.versionName?.trim();
   return nativeVer || APP_VERSION;
+}
+
+export async function consumePendingSharedReceipt(): Promise<SharedReceiptPayload | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    const res = await AppUpdater.consumePendingSharedReceipt();
+    return res?.receipt?.base64 ? res.receipt : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function onSharedReceipt(
+  listener: (receipt: SharedReceiptPayload) => void
+): Promise<() => void> {
+  if (!Capacitor.isNativePlatform()) return () => {};
+  try {
+    const handle = await AppUpdater.addListener("sharedReceipt", (receipt) => {
+      if (receipt?.base64) {
+        listener(receipt);
+      }
+    });
+    return () => {
+      void handle.remove();
+    };
+  } catch {
+    return () => {};
+  }
 }
 
 export async function shareBackupToGoogleDrive(
