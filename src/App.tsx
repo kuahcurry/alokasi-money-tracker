@@ -305,7 +305,7 @@ export default function App() {
 
   return (
     <div className="relative mx-auto min-h-dvh w-full max-w-md bg-canvas text-foreground">
-      <main className="safe-top-pad px-4 pb-28">
+      <main className="safe-top-pad px-4 pb-36">
         {availableUpdate?.hasUpdate &&
           !updateBannerDismissed &&
           activeTab !== "settings" && (
@@ -429,7 +429,7 @@ export default function App() {
 
       {/* Toast Feedback */}
       {toast && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-24 z-40 mx-auto flex justify-center px-4 animate-fade-in">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex justify-center px-4 animate-fade-in">
           <div className="rounded-full border border-border bg-surface-highest px-4 py-2 text-xs font-medium text-foreground shadow-lg">
             {toast}
           </div>
@@ -441,15 +441,15 @@ export default function App() {
         type="button"
         aria-label="Quick add transaction"
         onClick={() => openQuickAdd({ tab: "expense" })}
-        className="fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] right-4 z-30 flex size-14 items-center justify-center rounded-2xl bg-primary text-on-primary shadow-lg transition-transform duration-150 hover:opacity-95 active:scale-95 md:right-[calc(50%-13rem)] cursor-pointer"
+        className="fixed bottom-[calc(5.65rem+env(safe-area-inset-bottom))] right-4 z-30 flex size-14 items-center justify-center rounded-2xl bg-primary text-on-primary shadow-[0_8px_24px_rgba(16,185,129,0.35)] transition-transform duration-150 hover:opacity-95 active:scale-95 md:right-[calc(50%-13rem)] cursor-pointer"
       >
         <Icon name="add" size={26} />
       </button>
 
-      {/* M3 Bottom Navigation Bar */}
+      {/* M3 Floating Glassmorphism Dock */}
       <nav
         aria-label="Primary navigation"
-        className="fixed inset-x-0 bottom-0 z-30 mx-auto w-full max-w-md border-t border-border bg-surface-low/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-[calc(28rem-1.5rem)] rounded-[28px] glass-dock px-1.5 py-1.5"
       >
         <div className="grid grid-cols-5 px-2 py-1.5">
           {NAV_ITEMS.map((item) => {

@@ -15,6 +15,7 @@ describe("formatIDR", () => {
 
   it("formats compact IDR amounts", () => {
     expect(formatIDR(1_500_000, { compact: true })).toBe("Rp 1,5 jt");
+    expect(formatIDR(999_780, { compact: true })).toBe("Rp 1 jt");
     expect(formatIDR(250_000, { compact: true })).toBe("Rp 250 rb");
     expect(formatIDR(950, { compact: true })).toBe("Rp 950");
   });

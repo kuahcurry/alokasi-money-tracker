@@ -15,7 +15,7 @@ import type {
   Transaction,
   Wallet,
 } from "@/db/types";
-import type { BucketStat, CycleSummary } from "@/lib/allocator";
+import type { CycleSummary } from "@/lib/allocator";
 import { formatIDR } from "@/lib/currency";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
 import { cn, getTodayISO } from "@/lib/utils";
@@ -39,28 +39,6 @@ interface DashboardViewProps {
   ) => void;
   onNotify: (msg: string) => void;
 }
-
-const STATUS_BADGE: Record<
-  BucketStat["status"],
-  { label: string; className: string; barClass: string } | null
-> = {
-  ok: null,
-  warn75: {
-    label: "75% used",
-    className: "bg-warning/15 text-warning border-warning/30",
-    barClass: "bg-warning",
-  },
-  warn90: {
-    label: "90% cap",
-    className: "bg-warning/20 text-warning border-warning/40",
-    barClass: "bg-warning",
-  },
-  over: {
-    label: "Over limit",
-    className: "bg-danger/15 text-danger border-danger/30",
-    barClass: "bg-danger",
-  },
-};
 
 export function DashboardView({
   settings,
@@ -307,95 +285,124 @@ export function DashboardView({
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
             Buckets
           </h2>
-          <span className="text-[11px] text-muted">Marker = cycle pace</span>
+          <span className="text-[11px] text-muted">Fill = spent · Line = pace</span>
         </div>
 
         <div className="space-y-2.5">
           {summary.bucketStats.map((stat) => {
             const token = BUCKET_COLOR_TOKENS[stat.bucket.color];
-            const badge = STATUS_BADGE[stat.status];
-            const barClass = badge ? badge.barClass : token.bgSolid;
+            const fillHex =
+              stat.status === "over"
+                ? "#EF4444"
+                : stat.status === "warn90" || stat.status === "warn75"
+                  ? "#F59E0B"
+                  : token.hex;
+            const fillPct = Math.min(100, Math.max(0, stat.spentPct));
+            const pacePct = Math.min(100, Math.max(0, summary.cycle.progressPct));
+            const roundedBucketPct = Math.round(stat.bucket.percentage * 10) / 10;
 
             return (
               <button
                 key={stat.bucket.id}
                 type="button"
                 onClick={() => setSelectedBucketId(stat.bucket.id)}
-                className="w-full rounded-3xl border border-border bg-surface p-4 text-left transition-colors duration-150 hover:bg-surface-high active:scale-[0.99] cursor-pointer"
+                className="relative w-full overflow-hidden rounded-3xl border border-border bg-surface p-4 text-left transition-transform duration-150 active:scale-[0.99] cursor-pointer"
               >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div
-                      className={cn(
-                        "flex size-10 shrink-0 items-center justify-center rounded-2xl",
-                        token.bgSoft
-                      )}
-                    >
-                      <Icon name={stat.bucket.icon} size={20} className={token.text} />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
+                {/* Dynamic Container-Fill Gradient Progress */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0 left-0 transition-[width] duration-300 ease-out"
+                  style={{
+                    width: `${fillPct}%`,
+                    background: `linear-gradient(90deg, ${fillHex}2E 0%, ${fillHex}1C 72%, ${fillHex}0D 100%)`,
+                    borderRight:
+                      fillPct > 0 && fillPct < 100
+                        ? `1.5px solid ${fillHex}66`
+                        : undefined,
+                  }}
+                />
+
+                {/* Cycle Pace Marker Line */}
+                {pacePct > 0 && pacePct < 100 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-y-2 w-px bg-foreground/20"
+                    style={{ left: `${pacePct}%` }}
+                  />
+                )}
+
+                <div className="relative z-10">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 items-center gap-3">
+                      <div
+                        className={cn(
+                          "flex size-10 shrink-0 items-center justify-center rounded-2xl border border-border/50 backdrop-blur-xs",
+                          token.bgSoft
+                        )}
+                      >
+                        <Icon name={stat.bucket.icon} size={20} className={token.text} />
+                      </div>
+                      <div className="flex min-w-0 items-center gap-2">
                         <span className="truncate text-sm font-semibold text-foreground">
                           {stat.bucket.name}
                         </span>
-                        <span className="rounded-full bg-surface-highest px-2 py-0.5 text-[11px] font-semibold text-muted tabular-nums">
-                          {stat.bucket.percentage}%
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-surface-highest/90 px-2 py-0.5 text-[11px] font-semibold text-muted tabular-nums">
+                          {roundedBucketPct}%
                         </span>
-                        {badge && (
-                          <span
-                            className={cn(
-                              "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
-                              badge.className
-                            )}
-                          >
-                            {badge.label}
-                          </span>
-                        )}
                       </div>
-                      <p className="mt-0.5 text-xs text-muted tabular-nums">
-                        {formatIDR(stat.spent, { compact: true, masked })} spent of{" "}
-                        {formatIDR(stat.available, { compact: true, masked })}
+                    </div>
+
+                    <div className="shrink-0 text-right">
+                      <p
+                        className={cn(
+                          "whitespace-nowrap text-sm font-bold tabular-nums",
+                          stat.remaining < 0 ? "text-danger" : "text-foreground"
+                        )}
+                      >
+                        {formatIDR(stat.remaining, { masked })}
                       </p>
+                      <p className="mt-0.5 whitespace-nowrap text-[11px] text-muted tabular-nums">
+                        {formatIDR(stat.safePerDay, { compact: true, masked })}/d
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 flex items-center justify-between gap-2 border-t border-foreground/10 pt-2 text-xs tabular-nums">
+                    <p className="min-w-0 truncate text-muted">
+                      {formatIDR(stat.spent, { compact: true, masked })} spent of{" "}
+                      {formatIDR(stat.available, { compact: true, masked })}
                       {stat.transfersNet !== 0 && (
-                        <p
+                        <span
                           className={cn(
-                            "mt-0.5 text-[11px] font-medium tabular-nums",
+                            "font-medium",
                             stat.transfersNet > 0 ? "text-primary" : "text-warning"
                           )}
                         >
-                          Moved{" "}
+                          {" "}
+                          · Moved{" "}
                           {formatIDR(stat.transfersNet, {
                             compact: true,
                             signed: true,
                             masked,
                           })}
-                        </p>
+                        </span>
                       )}
-                    </div>
-                  </div>
-
-                  <div className="shrink-0 text-right">
-                    <p
+                    </p>
+                    <span
                       className={cn(
-                        "text-sm font-bold tabular-nums",
-                        stat.remaining < 0 ? "text-danger" : "text-foreground"
+                        "shrink-0 whitespace-nowrap font-semibold",
+                        stat.status === "over"
+                          ? "text-danger"
+                          : stat.status === "warn90" || stat.status === "warn75"
+                            ? "text-warning"
+                            : "text-muted"
                       )}
                     >
-                      {formatIDR(stat.remaining, { masked })}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-muted tabular-nums">
-                      {formatIDR(stat.safePerDay, { compact: true, masked })}/d
-                    </p>
+                      {stat.status === "over"
+                        ? `${Math.round(stat.spentPct)}% · Over`
+                        : `${Math.round(stat.spentPct)}% used`}
+                    </span>
                   </div>
-                </div>
-
-                <div className="mt-3">
-                  <ProgressBar
-                    valuePct={stat.spentPct}
-                    pacePct={summary.cycle.progressPct}
-                    barClassName={barClass}
-                    heightClass="h-1.5"
-                  />
                 </div>
               </button>
             );

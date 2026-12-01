@@ -21,11 +21,11 @@ export function formatIDR(amount: number, opts: FormatIDROptions = {}): string {
     rounded < 0 ? "-" : signed && rounded > 0 ? "+" : "";
 
   if (compact) {
-    if (abs >= 1_000_000_000) {
+    if (abs >= 999_500_000) {
       const val = (abs / 1_000_000_000).toFixed(1).replace(/\.0$/, "").replace(".", ",");
       return `${signPrefix}Rp ${val} M`;
     }
-    if (abs >= 1_000_000) {
+    if (abs >= 999_500) {
       const val = (abs / 1_000_000).toFixed(1).replace(/\.0$/, "").replace(".", ",");
       return `${signPrefix}Rp ${val} jt`;
     }
