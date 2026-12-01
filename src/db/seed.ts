@@ -34,6 +34,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyReminderTime: "20:30",
   billReminderEnabled: true,
   autoSyncGist: true,
+  soundEffects: true,
+  hapticsEnabled: true,
+  language: "en",
   updatedAt: Date.now(),
 };
 

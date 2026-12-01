@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { TransactionRow } from "@/components/TransactionRow";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import type {
   AppSettings,
   Bucket,
@@ -124,11 +125,14 @@ export function ActivityView({
 
   return (
     <div className="space-y-4 pb-4">
-      <header className="pt-1">
-        <h1 className="text-xl font-bold tracking-tight text-foreground">Activity</h1>
-        <p className="text-xs text-muted">
-          Wallets & full transaction history
-        </p>
+      <header className="flex items-center justify-between gap-2 pt-1">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-foreground">Activity</h1>
+          <p className="text-xs text-muted">
+            Wallets &amp; full transaction history
+          </p>
+        </div>
+        <PageHelpButton page="activity" />
       </header>
 
       {/* Wallet Strip */}

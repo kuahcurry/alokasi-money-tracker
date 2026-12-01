@@ -3,12 +3,14 @@ import * as Slider from "@radix-ui/react-slider";
 import * as Switch from "@radix-ui/react-switch";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Icon } from "@/components/ui/Icon";
 import {
   IconPicker,
   inferIconCategoryFromName,
 } from "@/components/ui/IconPicker";
 import { NumericInput } from "@/components/ui/NumericInput";
+import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { Sheet } from "@/components/ui/Sheet";
 import {
   applyCycleRollover,
@@ -38,6 +40,7 @@ import {
   type CycleSummary,
 } from "@/lib/allocator";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
+import { triggerHaptic } from "@/lib/haptics";
 import {
   ALLOCATION_PRESETS,
   BUCKET_COLOR_LIST,
@@ -124,6 +127,13 @@ export function BucketsView({
   const [fixedWalletId, setFixedWalletId] = useState(wallets[0]?.id ?? "w_bank");
 
   const [rolloverOpen, setRolloverOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    tone: "danger" | "primary";
+    run: () => void | Promise<void>;
+  } | null>(null);
 
   useEffect(() => {
     const next: Record<string, number> = {};
@@ -242,6 +252,7 @@ export function BucketsView({
     setSavingPct(true);
     try {
       await saveBucketPercentages(draftPcts);
+      void triggerHaptic("success");
       onNotify("Allocation percentages saved");
     } finally {
       setSavingPct(false);
@@ -308,6 +319,7 @@ export function BucketsView({
     );
 
     setEditingBucket(null);
+    void triggerHaptic("success");
     onNotify(isNew ? "Bucket created (adjust % to allocate)" : "Bucket updated");
   };
 
@@ -357,6 +369,7 @@ export function BucketsView({
       active: editingFixed?.active ?? true,
     });
     setFixedSheetOpen(false);
+    void triggerHaptic("success");
     onNotify(
       fixedKind === "subscription"
         ? "Monthly subscription saved"
@@ -387,10 +400,13 @@ export function BucketsView({
             Partition {formatIDR(summary.distributableAllowance, { masked })} by %
           </p>
         </div>
-        <Button variant="tonal" size="sm" onClick={() => openBucketEditor("new")}>
-          <Icon name="add" size={16} />
-          <span>New Bucket</span>
-        </Button>
+        <div className="flex items-center gap-2">
+          <PageHelpButton page="buckets" />
+          <Button variant="tonal" size="sm" onClick={() => openBucketEditor("new")}>
+            <Icon name="add" size={16} />
+            <span>New Bucket</span>
+          </Button>
+        </div>
       </header>
 
       {/* Percentage Allocator Card */}
@@ -750,7 +766,19 @@ export function BucketsView({
                     <button
                       type="button"
                       aria-label={`Delete ${fc.name}`}
-                      onClick={() => deleteFixedCost(fc.id)}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: `Delete "${fc.name}"?`,
+                          description:
+                            "This recurring bill or subscription will be removed from Fixed-First deductions.",
+                          confirmLabel: "Delete",
+                          tone: "danger",
+                          run: async () => {
+                            await deleteFixedCost(fc.id);
+                            onNotify(`Deleted "${fc.name}"`);
+                          },
+                        })
+                      }
                       className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:bg-surface hover:text-danger cursor-pointer"
                     >
                       <Icon name="delete" size={16} />
@@ -1025,7 +1053,16 @@ export function BucketsView({
                   type="button"
                   aria-label="Remove sub-bucket"
                   onClick={() =>
-                    setSubDrafts((prev) => prev.filter((_, i) => i !== idx))
+                    setConfirmAction({
+                      title: `Remove "${sub.name || "Sub-Bucket"}"?`,
+                      description:
+                        "Transactions previously linked to this sub-bucket will stay in the parent bucket.",
+                      confirmLabel: "Remove",
+                      tone: "danger",
+                      run: () => {
+                        setSubDrafts((prev) => prev.filter((_, i) => i !== idx));
+                      },
+                    })
                   }
                   className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:text-danger cursor-pointer"
                 >
@@ -1037,7 +1074,19 @@ export function BucketsView({
 
           <div className="flex gap-2.5 pt-2">
             {editingBucket !== "new" && activeBuckets.length > 1 && (
-              <Button variant="danger" onClick={handleArchiveBucket}>
+              <Button
+                variant="danger"
+                onClick={() =>
+                  setConfirmAction({
+                    title: `Archive "${editingBucket?.name ?? "Bucket"}"?`,
+                    description:
+                      "Its remaining percentage will be auto-balanced across your other active buckets.",
+                    confirmLabel: "Archive",
+                    tone: "danger",
+                    run: handleArchiveBucket,
+                  })
+                }
+              >
                 <Icon name="archive" size={18} />
                 <span>Archive</span>
               </Button>
@@ -1226,9 +1275,22 @@ export function BucketsView({
             ))}
           </div>
 
-          <Button variant="primary" className="w-full" onClick={handleApplyRollover}>
+          <Button
+            variant="primary"
+            className="w-full"
+            onClick={() =>
+              setConfirmAction({
+                title: "Close Cycle & Apply Rollover?",
+                description:
+                  "This snapshots the current cycle and updates carry-over balances across your buckets.",
+                confirmLabel: "Apply Rollover",
+                tone: "primary",
+                run: handleApplyRollover,
+              })
+            }
+          >
             <Icon name="check" size={18} />
-            <span>Close Cycle & Apply Rollover</span>
+            <span>Close Cycle &amp; Apply Rollover</span>
           </Button>
         </div>
       </Sheet>
@@ -1259,6 +1321,20 @@ export function BucketsView({
           />
         )}
       </Sheet>
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(o) => {
+          if (!o) setConfirmAction(null);
+        }}
+        title={confirmAction?.title ?? ""}
+        description={confirmAction?.description ?? ""}
+        confirmLabel={confirmAction?.confirmLabel ?? "Confirm"}
+        tone={confirmAction?.tone ?? "danger"}
+        onConfirm={async () => {
+          await confirmAction?.run();
+        }}
+      />
     </div>
   );
 }

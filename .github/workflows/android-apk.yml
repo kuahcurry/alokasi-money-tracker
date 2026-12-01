@@ -49,6 +49,7 @@ jobs:
         env:
           VITE_APP_VERSION: ${{ steps.ver.outputs.version }}
           VITE_GITHUB_REPO: ${{ github.repository }}
+          VITE_CAPACITOR_BUILD: "true"
         run: npm run build
 
       - name: Add Android platform if missing

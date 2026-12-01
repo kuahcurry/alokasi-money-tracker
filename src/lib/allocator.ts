@@ -53,6 +53,7 @@ export interface CycleSummary {
   distributableAllowance: number;
   totalCarryOver: number;
   totalExtraIncome: number;
+  receivedTowardTarget: number;
   totalAvailable: number;
   totalSpent: number;
   totalRemaining: number;
@@ -278,6 +279,7 @@ export function computeCycleSummary(params: {
   }
 
   let totalExtraIncome = 0;
+  let receivedTowardTarget = 0;
 
   for (const tx of cycleTransactions) {
     const txAmount = Math.max(0, Math.round(tx.amount));
@@ -302,17 +304,21 @@ export function computeCycleSummary(params: {
         }
       }
     } else if (tx.type === "extra_income") {
-      totalExtraIncome += txAmount;
-      if (tx.autoSplitIncome) {
-        const splitMap = allocateByPercentage(
-          txAmount,
-          activeBuckets.map((b) => ({ id: b.id, percentage: b.percentage }))
-        );
-        for (const [bId, val] of Object.entries(splitMap)) {
-          extraByBucket[bId] = (extraByBucket[bId] ?? 0) + val;
+      if (tx.countsTowardAllowance) {
+        receivedTowardTarget += txAmount;
+      } else {
+        totalExtraIncome += txAmount;
+        if (tx.autoSplitIncome) {
+          const splitMap = allocateByPercentage(
+            txAmount,
+            activeBuckets.map((b) => ({ id: b.id, percentage: b.percentage }))
+          );
+          for (const [bId, val] of Object.entries(splitMap)) {
+            extraByBucket[bId] = (extraByBucket[bId] ?? 0) + val;
+          }
+        } else if (tx.bucketId) {
+          extraByBucket[tx.bucketId] = (extraByBucket[tx.bucketId] ?? 0) + txAmount;
         }
-      } else if (tx.bucketId) {
-        extraByBucket[tx.bucketId] = (extraByBucket[tx.bucketId] ?? 0) + txAmount;
       }
     } else if (tx.type === "bucket_transfer") {
       if (tx.fromBucketId) {
@@ -465,6 +471,7 @@ export function computeCycleSummary(params: {
     distributableAllowance,
     totalCarryOver,
     totalExtraIncome,
+    receivedTowardTarget,
     totalAvailable,
     totalSpent,
     totalRemaining,

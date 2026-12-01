@@ -14,9 +14,15 @@ import { QuickAddSheet } from "@/features/quick-add/QuickAddSheet";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { useAlokasiData } from "@/hooks/useAlokasiData";
 import { runGistAutoSyncNow } from "@/lib/autoSync";
-import { checkForApkUpdate, type ApkUpdateInfo } from "@/lib/updater";
+import { setFeedbackPrefs, triggerHaptic } from "@/lib/haptics";
+import { t } from "@/lib/i18n";
+import {
+  checkForApkUpdate,
+  getInstalledAppVersion,
+  type ApkUpdateInfo,
+} from "@/lib/updater";
 import { cn } from "@/lib/utils";
-import { APP_VERSION, DEFAULT_UPDATE_REPO } from "@/lib/version";
+import { DEFAULT_UPDATE_REPO } from "@/lib/version";
 
 type NavTab = "home" | "buckets" | "activity" | "insights" | "plan" | "settings";
 type PrimaryNavTab = "home" | "buckets" | "activity" | "insights" | "plan";
@@ -90,13 +96,24 @@ export default function App() {
   }, [ready, settings]);
 
   useEffect(() => {
+    if (!settings) return;
+    setFeedbackPrefs({
+      haptics: settings.hapticsEnabled ?? true,
+      sound: settings.soundEffects ?? true,
+    });
+  }, [settings?.hapticsEnabled, settings?.soundEffects, settings]);
+
+  useEffect(() => {
     if (!ready) return;
     void runGistAutoSyncNow();
   }, [ready]);
 
   useEffect(() => {
     if (!ready || !Capacitor.isNativePlatform()) return;
-    checkForApkUpdate(DEFAULT_UPDATE_REPO, APP_VERSION)
+    getInstalledAppVersion()
+      .then((installedVer) =>
+        checkForApkUpdate(DEFAULT_UPDATE_REPO, installedVer)
+      )
       .then((info) => {
         if (info.hasUpdate && info.apkUrl) {
           setAvailableUpdate(info);
@@ -195,6 +212,7 @@ export default function App() {
       setPlanSubTab(opts.planSubTab);
     }
     if (tab !== activeTab) {
+      void triggerHaptic("light");
       const stack = historyStackRef.current;
       if (stack[stack.length - 1] !== tab) {
         historyStackRef.current = [...stack.slice(-9), tab];
@@ -442,7 +460,10 @@ export default function App() {
       <button
         type="button"
         aria-label="Quick add transaction"
-        onClick={() => openQuickAdd({ tab: "expense" })}
+        onClick={() => {
+          void triggerHaptic("medium");
+          openQuickAdd({ tab: "expense" });
+        }}
         className="fixed bottom-[calc(5.65rem+env(safe-area-inset-bottom))] right-4 z-30 flex size-14 items-center justify-center rounded-2xl bg-primary text-on-primary shadow-[0_8px_24px_rgba(16,185,129,0.35)] transition-transform duration-150 hover:opacity-95 active:scale-95 md:right-[calc(50%-13rem)] cursor-pointer"
       >
         <Icon name="add" size={26} />
@@ -480,7 +501,15 @@ export default function App() {
                     active ? "text-foreground" : "text-muted"
                   )}
                 >
-                  {item.label}
+                  {t(
+                    settings.language,
+                    `nav.${item.id}` as
+                      | "nav.home"
+                      | "nav.buckets"
+                      | "nav.activity"
+                      | "nav.insights"
+                      | "nav.plan"
+                  )}
                 </span>
               </button>
             );

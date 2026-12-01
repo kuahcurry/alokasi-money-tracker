@@ -45,6 +45,9 @@ export interface AppSettings {
   dailyReminderEnabled?: boolean;
   dailyReminderTime?: string;
   billReminderEnabled?: boolean;
+  soundEffects?: boolean;
+  hapticsEnabled?: boolean;
+  language?: "en" | "id";
   updatedAt: number;
 }
 
@@ -106,6 +109,7 @@ export interface Transaction {
   subBucketId?: string;
   splits?: TransactionSplit[];
   autoSplitIncome?: boolean;
+  countsTowardAllowance?: boolean;
   fromBucketId?: string;
   toBucketId?: string;
   walletId: string;

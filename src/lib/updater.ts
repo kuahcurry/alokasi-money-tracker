@@ -4,6 +4,7 @@ import { APP_VERSION } from "./version";
 export interface NativeBuildInfo {
   isDebugBuild: boolean;
   canInstallPackages: boolean;
+  versionName?: string;
 }
 
 export interface ApkDownloadProgress {
@@ -20,6 +21,10 @@ export type ApkInstallStatus =
 interface AppUpdaterPlugin {
   getBuildInfo(): Promise<NativeBuildInfo>;
   openInstallPermissionSettings(): Promise<{ opened: boolean }>;
+  shareBackupToDrive(options: {
+    json: string;
+    filename: string;
+  }): Promise<{ shared: boolean }>;
   downloadAndInstall(options: { url: string }): Promise<{
     status: "installer_opened" | "permission_required";
   }>;
@@ -53,6 +58,52 @@ export async function getNativeBuildInfo(): Promise<NativeBuildInfo | null> {
   } catch {
     return null;
   }
+}
+
+export async function getInstalledAppVersion(): Promise<string> {
+  const info = await getNativeBuildInfo();
+  const nativeVer = info?.versionName?.trim();
+  return nativeVer || APP_VERSION;
+}
+
+export async function shareBackupToGoogleDrive(
+  json: string,
+  filename: string
+): Promise<"shared" | "downloaded"> {
+  if (Capacitor.isNativePlatform()) {
+    try {
+      await AppUpdater.shareBackupToDrive({ json, filename });
+      return "shared";
+    } catch {
+      // Fallback to browser download if native bridge unavailable
+    }
+  }
+
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      const file = new File([json], filename, { type: "application/json" });
+      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: "Alokasi Backup",
+        });
+        return "shared";
+      }
+    } catch {
+      // User cancelled or file sharing unsupported; fallback below
+    }
+  }
+
+  const blob = new Blob([json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  return "downloaded";
 }
 
 export async function openAndroidInstallSettings(): Promise<void> {

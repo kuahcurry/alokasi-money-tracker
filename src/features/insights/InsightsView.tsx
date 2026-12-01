@@ -5,6 +5,7 @@ import { TrendBarChart } from "@/components/charts/TrendBarChart";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
 import type {
@@ -94,14 +95,17 @@ export function InsightsView({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setWrappedOpen(true)}
-          className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/12 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 cursor-pointer"
-        >
-          <Icon name="auto_awesome" size={15} filled />
-          <span>Wrapped</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <PageHelpButton page="insights" />
+          <button
+            type="button"
+            onClick={() => setWrappedOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/12 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 cursor-pointer"
+          >
+            <Icon name="auto_awesome" size={15} filled />
+            <span>Wrapped</span>
+          </button>
+        </div>
       </header>
 
       {/* Executive Monthly Health & Conclusions */}

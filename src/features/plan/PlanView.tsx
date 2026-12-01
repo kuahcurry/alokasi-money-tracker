@@ -2,8 +2,10 @@ import { useMemo, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Icon } from "@/components/ui/Icon";
 import { NumericInput } from "@/components/ui/NumericInput";
+import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
 import {
@@ -291,16 +293,25 @@ export function PlanView({
   };
 
   const nowMs = Date.now();
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    run: () => void | Promise<void>;
+  } | null>(null);
 
   return (
     <div className="space-y-5 pb-4">
-      <header className="pt-1">
-        <h1 className="text-xl font-bold tracking-tight text-foreground">
-          Discipline & Plan
-        </h1>
-        <p className="text-xs text-muted">
-          Goals, impulse cooldown, IOUs & recurring bills
-        </p>
+      <header className="flex items-center justify-between gap-2 pt-1">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-foreground">
+            Discipline &amp; Plan
+          </h1>
+          <p className="text-xs text-muted">
+            Goals, impulse cooldown, IOUs &amp; recurring bills
+          </p>
+        </div>
+        <PageHelpButton page="plan" />
       </header>
 
       {/* D3: Streaks & No-Spend Scorecard */}
@@ -507,10 +518,11 @@ export function PlanView({
                           className="flex-1"
                           onClick={async () => {
                             await resolveWishlistItem(item.id, "skipped");
+                            void triggerHaptic("success");
                             onNotify(`Skipped ${item.name} and saved!`);
                           }}
                         >
-                          <span>Skip & Save</span>
+                          <span>Skip &amp; Save</span>
                         </Button>
                         <Button
                           variant="primary"
@@ -523,6 +535,7 @@ export function PlanView({
                               walletId: wallets[0]?.id ?? "w_ewallet",
                               date: getTodayISO(),
                             });
+                            void triggerHaptic("success");
                             onNotify(`Logged purchase: ${item.name}`);
                           }}
                         >
@@ -531,7 +544,18 @@ export function PlanView({
                         <button
                           type="button"
                           aria-label={`Delete ${item.name}`}
-                          onClick={() => deleteWishlistItem(item.id)}
+                          onClick={() =>
+                            setConfirmAction({
+                              title: `Remove "${item.name}"?`,
+                              description:
+                                "This removes the item from your Cooldown Wishlist without counting it as saved.",
+                              confirmLabel: "Remove",
+                              run: async () => {
+                                await deleteWishlistItem(item.id);
+                                onNotify(`Removed "${item.name}"`);
+                              },
+                            })
+                          }
                           className="inline-flex size-9 items-center justify-center rounded-full text-muted hover:text-danger cursor-pointer"
                         >
                           <Icon name="delete" size={16} />
@@ -599,14 +623,28 @@ export function PlanView({
                     <Button
                       variant={item.status === "settled" ? "outline" : "tonal"}
                       size="sm"
-                      onClick={() => toggleSettleIOU(item.id)}
+                      onClick={async () => {
+                        await toggleSettleIOU(item.id);
+                        void triggerHaptic("success");
+                      }}
                     >
                       <span>{item.status === "settled" ? "Settled" : "Settle"}</span>
                     </Button>
                     <button
                       type="button"
                       aria-label="Delete IOU"
-                      onClick={() => deleteIOU(item.id)}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: `Delete IOU with ${item.person}?`,
+                          description:
+                            "This record will be removed from your IOU ledger permanently.",
+                          confirmLabel: "Delete",
+                          run: async () => {
+                            await deleteIOU(item.id);
+                            onNotify("IOU deleted");
+                          },
+                        })
+                      }
                       className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:text-danger cursor-pointer"
                     >
                       <Icon name="delete" size={16} />
@@ -696,7 +734,18 @@ export function PlanView({
                       <button
                         type="button"
                         aria-label={`Delete ${rule.name}`}
-                        onClick={() => deleteRecurringRule(rule.id)}
+                        onClick={() =>
+                          setConfirmAction({
+                            title: `Delete "${rule.name}"?`,
+                            description:
+                              "Scheduled reminders for this recurring expense will stop.",
+                            confirmLabel: "Delete",
+                            run: async () => {
+                              await deleteRecurringRule(rule.id);
+                              onNotify(`Deleted "${rule.name}"`);
+                            },
+                          })
+                        }
                         className="inline-flex size-8 items-center justify-center rounded-full text-muted hover:text-danger cursor-pointer"
                       >
                         <Icon name="delete" size={16} />
@@ -770,11 +819,19 @@ export function PlanView({
             {editingGoal && (
               <Button
                 variant="danger"
-                onClick={async () => {
-                  await deleteSavingsGoal(editingGoal.id);
-                  setGoalSheetOpen(false);
-                  onNotify("Goal deleted");
-                }}
+                onClick={() =>
+                  setConfirmAction({
+                    title: `Delete "${editingGoal.name}"?`,
+                    description:
+                      "Your savings goal progress record will be removed permanently.",
+                    confirmLabel: "Delete",
+                    run: async () => {
+                      await deleteSavingsGoal(editingGoal.id);
+                      setGoalSheetOpen(false);
+                      onNotify("Goal deleted");
+                    },
+                  })
+                }
               >
                 <Icon name="delete" size={18} />
               </Button>
@@ -1009,6 +1066,20 @@ export function PlanView({
           </Button>
         </div>
       </Sheet>
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(o) => {
+          if (!o) setConfirmAction(null);
+        }}
+        title={confirmAction?.title ?? ""}
+        description={confirmAction?.description ?? ""}
+        confirmLabel={confirmAction?.confirmLabel ?? "Delete"}
+        tone="danger"
+        onConfirm={async () => {
+          await confirmAction?.run();
+        }}
+      />
     </div>
   );
 }

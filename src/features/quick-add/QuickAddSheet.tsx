@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as Switch from "@radix-ui/react-switch";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Icon } from "@/components/ui/Icon";
 import {
   IconPicker,
@@ -135,6 +136,9 @@ export function QuickAddSheet({
   const [rememberRule, setRememberRule] = useState(true);
 
   const [autoSplitIncome, setAutoSplitIncome] = useState(true);
+  const [incomeMode, setIncomeMode] = useState<"allowance" | "bonus">("allowance");
+  const [deleteTxConfirmOpen, setDeleteTxConfirmOpen] = useState(false);
+  const [pendingDeleteTpl, setPendingDeleteTpl] = useState<QuickTemplate | null>(null);
   const [transferKind, setTransferKind] = useState<"bucket" | "wallet">("bucket");
   const [toBucketId, setToBucketId] = useState(activeBuckets[1]?.id ?? activeBuckets[0]?.id ?? "");
   const [toWalletId, setToWalletId] = useState(wallets[1]?.id ?? wallets[0]?.id ?? "");
@@ -204,6 +208,7 @@ export function QuickAddSheet({
         }
       } else if (editingTx.type === "extra_income") {
         setTab("income");
+        setIncomeMode(editingTx.countsTowardAllowance ? "allowance" : "bonus");
         setAutoSplitIncome(Boolean(editingTx.autoSplitIncome));
         setBucketId(editingTx.bucketId ?? activeBuckets[0]?.id ?? "");
       } else {
@@ -230,6 +235,9 @@ export function QuickAddSheet({
     setSplitMode(false);
     setSplitAmounts({});
     setAutoSplitIncome(true);
+    setIncomeMode("allowance");
+    setDeleteTxConfirmOpen(false);
+    setPendingDeleteTpl(null);
     setTransferKind("bucket");
 
     const defaultBucket = initialBucketId ?? activeBuckets[0]?.id ?? "";
@@ -553,12 +561,19 @@ export function QuickAddSheet({
         bucketId:
           type === "expense" && !splitMode
             ? bucketId
-            : type === "extra_income" && !autoSplitIncome
+            : type === "extra_income" &&
+                incomeMode === "bonus" &&
+                !autoSplitIncome
               ? bucketId
               : undefined,
         subBucketId: type === "expense" && !splitMode ? subBucketId : undefined,
         splits,
-        autoSplitIncome: type === "extra_income" ? autoSplitIncome : undefined,
+        autoSplitIncome:
+          type === "extra_income" && incomeMode === "bonus"
+            ? autoSplitIncome
+            : undefined,
+        countsTowardAllowance:
+          type === "extra_income" ? incomeMode === "allowance" : undefined,
         fromBucketId: type === "bucket_transfer" ? bucketId : undefined,
         toBucketId: type === "bucket_transfer" ? toBucketId : undefined,
         walletId,
@@ -635,7 +650,7 @@ export function QuickAddSheet({
             <button
               type="button"
               aria-label="Delete transaction"
-              onClick={handleDelete}
+              onClick={() => setDeleteTxConfirmOpen(true)}
               className="inline-flex size-9 items-center justify-center rounded-full text-danger hover:bg-danger/15 cursor-pointer"
             >
               <Icon name="delete" size={20} />
@@ -1173,55 +1188,95 @@ export function QuickAddSheet({
           </Tabs.Content>
 
           <Tabs.Content value="income" className="space-y-3 outline-none">
-            <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5">
-              <div>
-                <p className="text-sm font-medium text-foreground">
-                  Auto-split by active %
-                </p>
-                <p className="text-xs text-muted">
-                  Distribute extra income across your buckets
-                </p>
-              </div>
-              <Switch.Root
-                checked={autoSplitIncome}
-                onCheckedChange={setAutoSplitIncome}
-                className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-surface-high p-1">
+              <button
+                type="button"
+                onClick={() => setIncomeMode("allowance")}
+                className={cn(
+                  "rounded-xl py-2 text-xs font-semibold transition-colors cursor-pointer",
+                  incomeMode === "allowance"
+                    ? "bg-surface text-foreground shadow-xs"
+                    : "text-muted hover:text-foreground"
+                )}
               >
-                <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
-              </Switch.Root>
+                Allowance Target
+              </button>
+              <button
+                type="button"
+                onClick={() => setIncomeMode("bonus")}
+                className={cn(
+                  "rounded-xl py-2 text-xs font-semibold transition-colors cursor-pointer",
+                  incomeMode === "bonus"
+                    ? "bg-surface text-foreground shadow-xs"
+                    : "text-muted hover:text-foreground"
+                )}
+              >
+                Bonus / Extra
+              </button>
             </div>
 
-            {autoSplitIncome ? (
-              <div className="space-y-1.5 rounded-2xl border border-border bg-surface-high p-3 text-xs">
-                {incomePreview.map(({ bucket, amount }) => (
-                  <div key={bucket.id} className="flex items-center justify-between tabular-nums">
-                    <span className="text-muted">
-                      {bucket.name} ({bucket.percentage}%)
-                    </span>
-                    <span className="font-semibold text-primary">
-                      +{formatIDR(amount)}
-                    </span>
-                  </div>
-                ))}
+            {incomeMode === "allowance" ? (
+              <div className="rounded-2xl border border-primary/25 bg-primary/10 px-3.5 py-2.5 text-xs text-muted">
+                <p className="font-semibold text-primary">
+                  Credits account toward Monthly Target
+                </p>
+                <p className="mt-0.5">
+                  Adds this deposit to your chosen bank/wallet (e.g. BRI or BSI) and tracks progress toward {formatIDR(summary.grossAllowance, { compact: true })} without inflating bucket limits.
+                </p>
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-2">
-                {activeBuckets.map((b) => (
-                  <button
-                    key={b.id}
-                    type="button"
-                    onClick={() => setBucketId(b.id)}
-                    className={cn(
-                      "rounded-2xl border px-3 py-2 text-xs font-semibold cursor-pointer",
-                      bucketId === b.id
-                        ? "border-primary bg-primary/15 text-primary"
-                        : "border-border bg-surface-high text-foreground"
-                    )}
+              <>
+                <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5">
+                  <div>
+                    <p className="text-sm font-medium text-foreground">
+                      Auto-split by active %
+                    </p>
+                    <p className="text-xs text-muted">
+                      Distribute extra income across your buckets
+                    </p>
+                  </div>
+                  <Switch.Root
+                    checked={autoSplitIncome}
+                    onCheckedChange={setAutoSplitIncome}
+                    className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
                   >
-                    {b.name}
-                  </button>
-                ))}
-              </div>
+                    <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+                  </Switch.Root>
+                </div>
+
+                {autoSplitIncome ? (
+                  <div className="space-y-1.5 rounded-2xl border border-border bg-surface-high p-3 text-xs">
+                    {incomePreview.map(({ bucket, amount }) => (
+                      <div key={bucket.id} className="flex items-center justify-between tabular-nums">
+                        <span className="text-muted">
+                          {bucket.name} ({bucket.percentage}%)
+                        </span>
+                        <span className="font-semibold text-primary">
+                          +{formatIDR(amount)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2">
+                    {activeBuckets.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => setBucketId(b.id)}
+                        className={cn(
+                          "rounded-2xl border px-3 py-2 text-xs font-semibold cursor-pointer",
+                          bucketId === b.id
+                            ? "border-primary bg-primary/15 text-primary"
+                            : "border-border bg-surface-high text-foreground"
+                        )}
+                      >
+                        {b.name}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </Tabs.Content>
 
@@ -1548,10 +1603,7 @@ export function QuickAddSheet({
                   <button
                     type="button"
                     aria-label={`Delete ${t.name}`}
-                    onClick={async () => {
-                      await deleteTemplate(t.id);
-                      onSaved(`Removed "${t.name}"`);
-                    }}
+                    onClick={() => setPendingDeleteTpl(t)}
                     className="text-muted hover:text-danger cursor-pointer"
                   >
                     <Icon name="delete" size={18} />
@@ -1642,6 +1694,7 @@ export function QuickAddSheet({
                   icon: tplIcon,
                   sortOrder: templates.length,
                 });
+                void triggerHaptic("success");
                 setTplName("");
                 setTplAmountRaw("");
                 onSaved("Quick suggestion added");
@@ -1652,6 +1705,34 @@ export function QuickAddSheet({
           </div>
         </div>
       </Sheet>
+
+      <ConfirmDialog
+        open={deleteTxConfirmOpen}
+        onOpenChange={setDeleteTxConfirmOpen}
+        title="Delete Transaction?"
+        description="This entry will be removed permanently and wallet/bucket balances will recalculate."
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={handleDelete}
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteTpl)}
+        onOpenChange={(o) => {
+          if (!o) setPendingDeleteTpl(null);
+        }}
+        title="Remove Quick Suggestion?"
+        description={`Remove "${pendingDeleteTpl?.name ?? ""}" from your 1-tap suggestions strip?`}
+        confirmLabel="Remove"
+        tone="danger"
+        onConfirm={async () => {
+          if (!pendingDeleteTpl) return;
+          const name = pendingDeleteTpl.name;
+          await deleteTemplate(pendingDeleteTpl.id);
+          setPendingDeleteTpl(null);
+          onSaved(`Removed "${name}"`);
+        }}
+      />
     </>
   );
 }

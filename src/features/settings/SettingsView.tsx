@@ -4,8 +4,10 @@ import * as Switch from "@radix-ui/react-switch";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Icon } from "@/components/ui/Icon";
 import { NumericInput } from "@/components/ui/NumericInput";
+import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { Sheet } from "@/components/ui/Sheet";
 import {
   deleteMerchantRule,
@@ -39,6 +41,8 @@ import {
   pushBackupToGist,
   verifyGitHubToken,
 } from "@/lib/gistSync";
+import { triggerHaptic } from "@/lib/haptics";
+import { t, type AppLanguage } from "@/lib/i18n";
 import { sendTestNotification, syncDailyReminder } from "@/lib/notifications";
 import {
   generateSalt,
@@ -58,7 +62,9 @@ import {
 import {
   checkForApkUpdate,
   downloadAndInstallApk,
+  getInstalledAppVersion,
   getNativeBuildInfo,
+  shareBackupToGoogleDrive,
   type ApkDownloadProgress,
   type ApkUpdateInfo,
   type NativeBuildInfo,
@@ -186,6 +192,7 @@ export function SettingsView({
   const [syncBusy, setSyncBusy] = useState(false);
 
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installedVersion, setInstalledVersion] = useState(APP_VERSION);
   const [updateInfo, setUpdateInfo] = useState<ApkUpdateInfo | null>(
     initialUpdateInfo ?? null
   );
@@ -194,6 +201,12 @@ export function SettingsView({
   const [downloadProgress, setDownloadProgress] = useState<ApkDownloadProgress | null>(
     null
   );
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    run: () => void | Promise<void>;
+  } | null>(null);
 
   useEffect(() => {
     if (initialUpdateInfo) {
@@ -204,19 +217,26 @@ export function SettingsView({
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     getNativeBuildInfo()
-      .then((info) => setNativeBuildInfo(info))
+      .then((info) => {
+        setNativeBuildInfo(info);
+        if (info?.versionName?.trim()) {
+          setInstalledVersion(info.versionName.trim());
+        }
+      })
       .catch(() => {});
   }, []);
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
     try {
-      const info = await checkForApkUpdate(DEFAULT_UPDATE_REPO, APP_VERSION);
+      const currentVer = await getInstalledAppVersion();
+      setInstalledVersion(currentVer);
+      const info = await checkForApkUpdate(DEFAULT_UPDATE_REPO, currentVer);
       setUpdateInfo(info);
       onNotify(
         info.hasUpdate
           ? `New version v${info.latestVersion} available`
-          : `Alokasi v${APP_VERSION} is up to date`
+          : `Alokasi v${currentVer} is up to date`
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Could not check updates");
@@ -706,7 +726,23 @@ export function SettingsView({
     const json = await exportFullBackupJSON();
     const stamp = new Date().toISOString().slice(0, 10);
     triggerFileDownload(`alokasi-backup-${stamp}.json`, json, "application/json");
+    void triggerHaptic("success");
     onNotify("JSON backup downloaded");
+  };
+
+  const handleExportDriveBackup = async () => {
+    const json = await exportFullBackupJSON();
+    const stamp = new Date().toISOString().slice(0, 10);
+    const mode = await shareBackupToGoogleDrive(
+      json,
+      `alokasi-backup-${stamp}.json`
+    );
+    void triggerHaptic("success");
+    onNotify(
+      mode === "shared"
+        ? "Pick Google Drive to upload your backup"
+        : "JSON backup downloaded (upload to Google Drive)"
+    );
   };
 
   const handleExportCSV = async () => {
@@ -734,23 +770,28 @@ export function SettingsView({
 
   return (
     <div className="space-y-5 pb-4">
-      <header className="flex items-center gap-3 pt-1">
-        {onBack && (
-          <button
-            type="button"
-            aria-label="Back"
-            onClick={onBack}
-            className="inline-flex size-10 items-center justify-center rounded-full border border-border bg-surface text-foreground hover:bg-surface-high cursor-pointer"
-          >
-            <Icon name="arrow_back" size={20} />
-          </button>
-        )}
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">Settings</h1>
-          <p className="text-xs text-muted">
-            Allowance, wallets, theme & offline backup
-          </p>
+      <header className="flex items-center justify-between gap-3 pt-1">
+        <div className="flex items-center gap-3">
+          {onBack && (
+            <button
+              type="button"
+              aria-label="Back"
+              onClick={onBack}
+              className="inline-flex size-10 items-center justify-center rounded-full border border-border bg-surface text-foreground hover:bg-surface-high cursor-pointer"
+            >
+              <Icon name="arrow_back" size={20} />
+            </button>
+          )}
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground">
+              {t(settings.language, "settings.title")}
+            </h1>
+            <p className="text-xs text-muted">
+              Allowance target, accounts, sync &amp; backups
+            </p>
+          </div>
         </div>
+        <PageHelpButton page="settings" />
       </header>
 
       {/* Allowance & Cycle */}
@@ -946,10 +987,10 @@ export function SettingsView({
         </button>
       </Card>
 
-      {/* Appearance & Privacy */}
+      {/* Appearance, Feedback & Language */}
       <Card className="space-y-4 p-4">
         <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-          Appearance & Privacy
+          {t(settings.language, "settings.appearance")}
         </span>
 
         <div className="grid grid-cols-3 gap-2">
@@ -959,19 +1000,19 @@ export function SettingsView({
               { id: "light", label: "Light" },
               { id: "system", label: "System" },
             ] as Array<{ id: ThemeMode; label: string }>
-          ).map((t) => (
+          ).map((themeOpt) => (
             <button
-              key={t.id}
+              key={themeOpt.id}
               type="button"
-              onClick={() => updateSettings({ theme: t.id })}
+              onClick={() => updateSettings({ theme: themeOpt.id })}
               className={cn(
                 "rounded-2xl border py-2 text-xs font-semibold transition-colors cursor-pointer",
-                settings.theme === t.id
+                settings.theme === themeOpt.id
                   ? "border-primary bg-primary/15 text-primary"
                   : "border-border bg-surface-high text-muted"
               )}
             >
-              {t.label}
+              {themeOpt.label}
             </button>
           ))}
         </div>
@@ -989,18 +1030,91 @@ export function SettingsView({
             <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
           </Switch.Root>
         </div>
+
+        <div className="flex items-center justify-between border-t border-border pt-3">
+          <div>
+            <p className="text-sm font-medium text-foreground">Tactile Haptics</p>
+            <p className="text-xs text-muted">Subtle vibration on taps and saves</p>
+          </div>
+          <Switch.Root
+            checked={settings.hapticsEnabled ?? true}
+            onCheckedChange={(checked) => {
+              void updateSettings({ hapticsEnabled: checked });
+              if (checked) void triggerHaptic("light");
+            }}
+            className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+          >
+            <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+          </Switch.Root>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-border pt-3">
+          <div>
+            <p className="text-sm font-medium text-foreground">Micro Sound Rewards</p>
+            <p className="text-xs text-muted">Crisp soft tone when logging or saving</p>
+          </div>
+          <Switch.Root
+            checked={settings.soundEffects ?? true}
+            onCheckedChange={(checked) => {
+              void updateSettings({ soundEffects: checked });
+              if (checked) void triggerHaptic("success");
+            }}
+            className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+          >
+            <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+          </Switch.Root>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-border pt-3">
+          <div>
+            <p className="text-sm font-medium text-foreground">Language</p>
+            <p className="text-xs text-muted">English default or Bahasa Indonesia</p>
+          </div>
+          <div className="inline-flex rounded-full border border-border bg-surface-high p-0.5 text-xs font-semibold">
+            {(
+              [
+                { id: "en", label: "EN" },
+                { id: "id", label: "ID" },
+              ] as Array<{ id: AppLanguage; label: string }>
+            ).map((langOpt) => (
+              <button
+                key={langOpt.id}
+                type="button"
+                onClick={() => updateSettings({ language: langOpt.id })}
+                className={cn(
+                  "rounded-full px-3 py-1 transition-colors cursor-pointer",
+                  (settings.language ?? "en") === langOpt.id
+                    ? "bg-primary text-on-primary"
+                    : "text-muted hover:text-foreground"
+                )}
+              >
+                {langOpt.label}
+              </button>
+            ))}
+          </div>
+        </div>
       </Card>
 
       {/* Data & Backup */}
       <Card className="space-y-3 p-4">
         <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-          Offline Data & Backup
+          Data &amp; Cloud Backup
         </span>
+
+        <Button
+          variant="primary"
+          size="sm"
+          className="w-full"
+          onClick={handleExportDriveBackup}
+        >
+          <Icon name="add_to_drive" size={16} />
+          <span>Backup to Google Drive</span>
+        </Button>
 
         <div className="grid grid-cols-2 gap-2">
           <Button variant="tonal" size="sm" onClick={handleExportJSON}>
             <Icon name="download" size={16} />
-            <span>JSON Backup</span>
+            <span>JSON File</span>
           </Button>
           <Button variant="tonal" size="sm" onClick={handleExportCSV}>
             <Icon name="table_view" size={16} />
@@ -1027,7 +1141,7 @@ export function SettingsView({
           onClick={() => fileInputRef.current?.click()}
         >
           <Icon name="upload" size={16} />
-          <span>Restore from JSON Backup</span>
+          <span>Restore from Device / Google Drive</span>
         </Button>
 
         <Button
@@ -1046,7 +1160,7 @@ export function SettingsView({
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm font-semibold text-foreground">
-              Alokasi v{APP_VERSION}
+              Alokasi v{installedVersion}
             </p>
             <p className="text-xs text-muted">
               {Capacitor.isNativePlatform()
@@ -1148,17 +1262,11 @@ export function SettingsView({
         )}
       </Card>
 
-      {/* Upcoming Modules */}
-      <Card tone="low" className="space-y-2 p-4">
-        <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-          Build Roadmap
-        </span>
-        <div className="space-y-1.5 text-xs text-muted">
-          <p className="text-primary font-medium">
-            All 4 Phases Active: Percentage Engine, Quick-Add, Analytics, Discipline Hub, Receipt OCR (Offline + Gemini), NLP/Voice, PIN/Biometric Lock, FX, Cloud Sync & Android APK Pipeline
-          </p>
-        </div>
-      </Card>
+      {/* Tidy Footer */}
+      <div className="flex items-center justify-between rounded-2xl border border-border/60 bg-surface-low px-4 py-3 text-[11px] text-muted">
+        <span className="font-semibold text-foreground">Alokasi</span>
+        <span>Local-First DB · Zero Server Tracking · Sanitized Cloud Backups</span>
+      </div>
 
       {/* Allowance Sheet */}
       <Sheet
@@ -1230,13 +1338,24 @@ export function SettingsView({
             </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <Button variant="tonal" onClick={() => handleSaveAllowance(false)}>
-              <span>Save Only</span>
+          <div className="space-y-2">
+            <Button
+              variant="primary"
+              className="w-full"
+              onClick={() => handleSaveAllowance(false)}
+            >
+              <span>Save Monthly Target</span>
             </Button>
-            <Button variant="primary" onClick={() => handleSaveAllowance(true)}>
-              <span>Save & Credit</span>
-            </Button>
+            <button
+              type="button"
+              onClick={() => handleSaveAllowance(true)}
+              className="w-full rounded-full border border-border py-2 text-xs font-medium text-muted hover:text-foreground cursor-pointer"
+            >
+              Also credit selected wallet once
+            </button>
+            <p className="text-center text-[11px] text-muted">
+              Tip: Save Monthly Target only, then log salary into BRI or BSI via Quick Log -&gt; Income -&gt; Allowance Target.
+            </p>
           </div>
         </div>
       </Sheet>
@@ -1353,10 +1472,19 @@ export function SettingsView({
                       <button
                         type="button"
                         aria-label={`Delete ${w.name}`}
-                        onClick={async () => {
-                          if (editingWalletId === w.id) resetWalletDraft();
-                          await deleteWallet(w.id);
-                        }}
+                        onClick={() =>
+                          setConfirmAction({
+                            title: `Delete "${w.name}"?`,
+                            description:
+                              "This account will be removed from future wallet lists.",
+                            confirmLabel: "Delete Wallet",
+                            run: async () => {
+                              if (editingWalletId === w.id) resetWalletDraft();
+                              await deleteWallet(w.id);
+                              onNotify(`Deleted "${w.name}"`);
+                            },
+                          })
+                        }
                         className="text-muted hover:text-danger cursor-pointer"
                       >
                         <Icon name="delete" size={18} />
@@ -1449,7 +1577,17 @@ export function SettingsView({
                 <button
                   type="button"
                   aria-label={`Delete ${t.name}`}
-                  onClick={() => deleteTemplate(t.id)}
+                  onClick={() =>
+                    setConfirmAction({
+                      title: `Delete Template "${t.name}"?`,
+                      description: "This 1-tap preset will be removed from Quick Log.",
+                      confirmLabel: "Delete",
+                      run: async () => {
+                        await deleteTemplate(t.id);
+                        onNotify(`Deleted "${t.name}"`);
+                      },
+                    })
+                  }
                   className="text-muted hover:text-danger cursor-pointer"
                 >
                   <Icon name="delete" size={18} />
@@ -1559,7 +1697,19 @@ export function SettingsView({
             />
             <div className="flex gap-2">
               {settings.pinHash && (
-                <Button variant="danger" size="sm" onClick={handleRemovePin}>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() =>
+                    setConfirmAction({
+                      title: "Disable PIN & Biometric Lock?",
+                      description:
+                        "Anyone holding your unlocked phone will be able to open Alokasi directly.",
+                      confirmLabel: "Disable Lock",
+                      run: handleRemovePin,
+                    })
+                  }
+                >
                   <span>Remove PIN</span>
                 </Button>
               )}
@@ -1833,7 +1983,15 @@ export function SettingsView({
                   variant="danger"
                   size="sm"
                   className="w-full"
-                  onClick={handleDisconnectGist}
+                  onClick={() =>
+                    setConfirmAction({
+                      title: "Disconnect GitHub Gist?",
+                      description:
+                        "Local data stays untouched, and background cloud sync will pause until reconnected.",
+                      confirmLabel: "Disconnect",
+                      run: handleDisconnectGist,
+                    })
+                  }
                 >
                   <span>Disconnect Gist</span>
                 </Button>
@@ -1933,7 +2091,15 @@ export function SettingsView({
                   variant="danger"
                   size="sm"
                   className="w-full"
-                  onClick={handleSignOutCloud}
+                  onClick={() =>
+                    setConfirmAction({
+                      title: "Sign Out of Supabase?",
+                      description:
+                        "Your local transactions stay on your phone; cloud push/pull will stop until you sign back in.",
+                      confirmLabel: "Sign Out",
+                      run: handleSignOutCloud,
+                    })
+                  }
                 >
                   <span>Sign Out</span>
                 </Button>
@@ -2048,10 +2214,18 @@ export function SettingsView({
                     <button
                       type="button"
                       aria-label={`Delete rule ${rule.keyword}`}
-                      onClick={async () => {
-                        await deleteMerchantRule(rule.id);
-                        onNotify(`Removed rule "${rule.keyword}"`);
-                      }}
+                      onClick={() =>
+                        setConfirmAction({
+                          title: `Delete Rule "${rule.keyword}"?`,
+                          description:
+                            "Quick Log will stop auto-selecting bucket & wallet for this merchant.",
+                          confirmLabel: "Delete Rule",
+                          run: async () => {
+                            await deleteMerchantRule(rule.id);
+                            onNotify(`Removed rule "${rule.keyword}"`);
+                          },
+                        })
+                      }
                       className="text-muted hover:text-danger cursor-pointer"
                     >
                       <Icon name="delete" size={18} />
@@ -2121,6 +2295,20 @@ export function SettingsView({
           </div>
         </div>
       </Sheet>
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(o) => {
+          if (!o) setConfirmAction(null);
+        }}
+        title={confirmAction?.title ?? ""}
+        description={confirmAction?.description ?? ""}
+        confirmLabel={confirmAction?.confirmLabel ?? "Confirm"}
+        tone="danger"
+        onConfirm={async () => {
+          await confirmAction?.run();
+        }}
+      />
     </div>
   );
 }

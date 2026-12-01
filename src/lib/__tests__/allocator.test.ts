@@ -101,6 +101,57 @@ describe("allocateByPercentage", () => {
     expect(needs.isOverDailyLimit).toBe(true);
     expect(needs.dailyLimitBreachDays).toBe(1);
   });
+
+  it("tracks allowance payments to BRI/BSI toward monthly target without inflating buckets", () => {
+    const cycle = getCycleWindow(new Date(2026, 11, 15), "monthly", 1);
+    const wallets = [
+      { id: "w_bri", name: "BRI", icon: "account_balance", initialBalance: 0, sortOrder: 0 },
+      { id: "w_bsi", name: "BSI", icon: "account_balance", initialBalance: 0, sortOrder: 1 },
+    ];
+    const txs: Transaction[] = [
+      {
+        id: "tx_bri",
+        cycleKey: cycle.cycleKey,
+        date: "2026-12-02",
+        createdAt: 1,
+        type: "extra_income",
+        countsTowardAllowance: true,
+        amount: 2_000_000,
+        walletId: "w_bri",
+        note: "Salary BRI",
+        tags: [],
+      },
+      {
+        id: "tx_bsi",
+        cycleKey: cycle.cycleKey,
+        date: "2026-12-03",
+        createdAt: 2,
+        type: "extra_income",
+        countsTowardAllowance: true,
+        amount: 1_200_000,
+        walletId: "w_bsi",
+        note: "Freelance BSI",
+        tags: [],
+      },
+    ];
+
+    const summary = computeCycleSummary({
+      settings: { ...DEFAULT_SETTINGS, monthlyAllowance: 3_200_000 },
+      cycle,
+      buckets: DEFAULT_BUCKETS,
+      subBuckets: DEFAULT_SUB_BUCKETS,
+      fixedCosts: [],
+      wallets,
+      cycleTransactions: txs,
+      allTransactions: txs,
+    });
+
+    expect(summary.receivedTowardTarget).toBe(3_200_000);
+    expect(summary.totalExtraIncome).toBe(0);
+    expect(summary.totalAvailable).toBe(3_200_000);
+    expect(summary.walletStats.find((w) => w.wallet.id === "w_bri")?.balance).toBe(2_000_000);
+    expect(summary.walletStats.find((w) => w.wallet.id === "w_bsi")?.balance).toBe(1_200_000);
+  });
 });
 
 describe("computeCycleSummary & rollover", () => {

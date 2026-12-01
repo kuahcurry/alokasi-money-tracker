@@ -4,6 +4,7 @@ import { AlokasiLogo } from "@/components/ui/AlokasiLogo";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
 import { logRecurringRuleNow, togglePrivacyBlur } from "@/db/actions";
@@ -17,6 +18,8 @@ import type {
 } from "@/db/types";
 import type { CycleSummary } from "@/lib/allocator";
 import { formatIDR } from "@/lib/currency";
+import { triggerHaptic } from "@/lib/haptics";
+import { t } from "@/lib/i18n";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
 import { cn, getTodayISO } from "@/lib/utils";
 
@@ -95,21 +98,28 @@ export function DashboardView({
         </div>
 
         <div className="flex items-center gap-2">
+          <PageHelpButton page="home" />
           <button
             type="button"
-            onClick={() => togglePrivacyBlur()}
+            onClick={() => {
+              void triggerHaptic("light");
+              void togglePrivacyBlur();
+            }}
             aria-label={masked ? "Show balances" : "Hide balances"}
-            className="inline-flex size-10 items-center justify-center rounded-full border border-foreground/10 bg-surface/75 backdrop-blur-xs text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
+            className="inline-flex size-9 items-center justify-center rounded-full border border-foreground/10 bg-surface/75 backdrop-blur-xs text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
           >
-            <Icon name={masked ? "visibility_off" : "visibility"} size={20} />
+            <Icon name={masked ? "visibility_off" : "visibility"} size={19} />
           </button>
           <button
             type="button"
-            onClick={() => onNavigateTab("settings")}
+            onClick={() => {
+              void triggerHaptic("light");
+              onNavigateTab("settings");
+            }}
             aria-label="Open settings"
-            className="inline-flex size-10 items-center justify-center rounded-full border border-foreground/10 bg-surface/75 backdrop-blur-xs text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
+            className="inline-flex size-9 items-center justify-center rounded-full border border-foreground/10 bg-surface/75 backdrop-blur-xs text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
           >
-            <Icon name="settings" size={20} />
+            <Icon name="settings" size={19} />
           </button>
         </div>
       </header>
@@ -161,7 +171,7 @@ export function DashboardView({
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-muted">
-              Remaining Allowance
+              {t(settings.language, "home.remaining")}
             </p>
             <p
               className={cn(
@@ -204,33 +214,49 @@ export function DashboardView({
           />
         </div>
 
-        <div className="grid grid-cols-3 gap-2 border-t border-border pt-3 text-xs">
-          <div>
-            <p className="text-muted">Monthly Base</p>
-            <p className="mt-0.5 font-semibold text-foreground tabular-nums">
-              {formatIDR(summary.grossAllowance, { compact: true, masked })}
-            </p>
+        <div className="space-y-2 border-t border-border pt-3 text-xs">
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <p className="text-muted">{t(settings.language, "home.target")}</p>
+              <p className="mt-0.5 font-semibold text-foreground tabular-nums">
+                {formatIDR(summary.grossAllowance, { compact: true, masked })}
+              </p>
+            </div>
+            <div>
+              <p className="text-muted">
+                {settings.fixedFirstMode
+                  ? t(settings.language, "home.fixed")
+                  : t(settings.language, "home.extra")}
+              </p>
+              <p className="mt-0.5 font-semibold text-foreground tabular-nums">
+                {settings.fixedFirstMode
+                  ? formatIDR(summary.fixedTotal, { compact: true, masked })
+                  : formatIDR(summary.totalExtraIncome, {
+                      compact: true,
+                      signed: true,
+                      masked,
+                    })}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-muted">{t(settings.language, "home.spentRate")}</p>
+              <p className="mt-0.5 font-semibold text-foreground tabular-nums">
+                {summary.overallSpentPct}%
+              </p>
+            </div>
           </div>
-          <div>
-            <p className="text-muted">
-              {settings.fixedFirstMode ? "Fixed Costs" : "Extra Income"}
-            </p>
-            <p className="mt-0.5 font-semibold text-foreground tabular-nums">
-              {settings.fixedFirstMode
-                ? formatIDR(summary.fixedTotal, { compact: true, masked })
-                : formatIDR(summary.totalExtraIncome, {
-                    compact: true,
-                    signed: true,
-                    masked,
-                  })}
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="text-muted">Spent Rate</p>
-            <p className="mt-0.5 font-semibold text-foreground tabular-nums">
-              {summary.overallSpentPct}%
-            </p>
-          </div>
+
+          {summary.receivedTowardTarget > 0 && (
+            <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/8 px-2.5 py-1.5 text-[11px] tabular-nums">
+              <span className="text-muted">
+                {t(settings.language, "home.received")} toward target
+              </span>
+              <span className="font-semibold text-primary">
+                {formatIDR(summary.receivedTowardTarget, { compact: true, masked })} /{" "}
+                {formatIDR(summary.grossAllowance, { compact: true, masked })}
+              </span>
+            </div>
+          )}
         </div>
       </Card>
 

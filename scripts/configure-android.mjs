@@ -267,6 +267,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 
 @CapacitorPlugin(name = "AppUpdater")
 public class AppUpdaterPlugin extends Plugin {
@@ -283,11 +284,65 @@ public class AppUpdaterPlugin extends Plugin {
         boolean isDebugBuild = (getContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         boolean canInstallPackages = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
             || getContext().getPackageManager().canRequestPackageInstalls();
+        String versionName = "";
+        try {
+            versionName = getContext()
+                .getPackageManager()
+                .getPackageInfo(getContext().getPackageName(), 0)
+                .versionName;
+        } catch (Exception ignored) {}
 
         JSObject ret = new JSObject();
         ret.put("isDebugBuild", isDebugBuild);
         ret.put("canInstallPackages", canInstallPackages);
+        ret.put("versionName", versionName != null ? versionName : "");
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void shareBackupToDrive(PluginCall call) {
+        String json = call.getString("json");
+        String rawName = call.getString("filename", "alokasi-backup.json");
+        if (json == null || json.isEmpty()) {
+            call.reject("Missing backup JSON payload");
+            return;
+        }
+        String safeName = (rawName != null ? rawName : "alokasi-backup.json")
+            .replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (!safeName.endsWith(".json")) {
+            safeName = safeName + ".json";
+        }
+        try {
+            File updatesDir = new File(getContext().getCacheDir(), "updates");
+            if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                throw new IllegalStateException("Could not create share directory");
+            }
+            File outFile = new File(updatesDir, safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                fos.write(json.getBytes(StandardCharsets.UTF_8));
+                fos.flush();
+            }
+            Uri contentUri = FileProvider.getUriForFile(
+                getContext(),
+                getContext().getPackageName() + ".updateprovider",
+                outFile
+            );
+            Intent sendIntent = new Intent(Intent.ACTION_SEND);
+            sendIntent.setType("application/json");
+            sendIntent.putExtra(Intent.EXTRA_STREAM, contentUri);
+            sendIntent.putExtra(Intent.EXTRA_SUBJECT, safeName);
+            sendIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            Intent chooser = Intent.createChooser(sendIntent, "Backup to Google Drive");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+
+            JSObject ret = new JSObject();
+            ret.put("shared", true);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject(e.getMessage() != null ? e.getMessage() : "Could not share backup");
+        }
     }
 
     @PluginMethod
