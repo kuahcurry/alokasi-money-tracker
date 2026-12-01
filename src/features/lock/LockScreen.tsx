@@ -77,8 +77,8 @@ export function LockScreen({
   };
 
   return (
-    <div className="fixed inset-0 z-50 mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-between bg-canvas px-6 pb-[max(2rem,env(safe-area-inset-bottom))] pt-14 text-foreground">
-      <div className="flex flex-col items-center text-center">
+    <div className="safe-top-pad fixed inset-0 z-50 mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-between bg-canvas px-6 pb-[max(2rem,env(safe-area-inset-bottom))] text-foreground">
+      <div className="flex flex-col items-center pt-8 text-center">
         <div className="flex size-14 items-center justify-center rounded-3xl bg-primary/15 text-primary">
           <Icon name="lock" size={28} filled />
         </div>

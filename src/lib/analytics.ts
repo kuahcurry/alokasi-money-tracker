@@ -4,8 +4,10 @@ import type {
   RecurringRule,
   SavingsGoal,
   Transaction,
+  WishlistItem,
 } from "@/db/types";
 import type { CycleSummary } from "./allocator";
+import { formatIDR } from "./currency";
 import type { CycleWindow } from "./cycle";
 import { BUCKET_COLOR_TOKENS, type BucketColorKey } from "./tokens";
 import { getTodayISO } from "./utils";
@@ -377,4 +379,366 @@ export function computeGoalProjection(
     monthsLeft,
     recommendedPerMonth,
   };
+}
+
+export interface CycleForecast {
+  dailyBurnRate: number;
+  projectedEndSpend: number;
+  projectedEndBalance: number;
+  runwayDays: number | null;
+  onTrack: boolean;
+}
+
+export function computeCycleForecast(summary: CycleSummary): CycleForecast {
+  const daysElapsed = Math.max(1, summary.cycle.daysElapsed);
+  const totalDays = Math.max(1, summary.cycle.totalDays);
+  const dailyBurnRate = Math.round(summary.totalSpent / daysElapsed);
+  const projectedEndSpend = Math.round((summary.totalSpent / daysElapsed) * totalDays);
+  const projectedEndBalance = summary.totalAvailable - projectedEndSpend;
+  const runwayDays =
+    dailyBurnRate > 0 && summary.totalRemaining > 0
+      ? Math.floor(summary.totalRemaining / dailyBurnRate)
+      : summary.totalRemaining <= 0 && summary.totalSpent > 0
+        ? 0
+        : null;
+
+  return {
+    dailyBurnRate,
+    projectedEndSpend,
+    projectedEndBalance,
+    runwayDays,
+    onTrack: projectedEndBalance >= 0,
+  };
+}
+
+export interface WeekdayStat {
+  dayIndex: number; // 0=Mon .. 6=Sun
+  label: string;
+  totalSpent: number;
+  dayCount: number;
+  avgSpend: number;
+  isWeekend: boolean;
+}
+
+export interface WeekdayProfile {
+  days: WeekdayStat[];
+  weekdayAvg: number;
+  weekendAvg: number;
+  weekendMultiplier: number;
+  peakDayLabel: string | null;
+}
+
+const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export function computeWeekdayProfile(transactions: Transaction[]): WeekdayProfile {
+  const totals = Array<number>(7).fill(0);
+  const uniqueDates = Array.from({ length: 7 }, () => new Set<string>());
+
+  for (const tx of transactions) {
+    if (tx.type !== "expense") continue;
+    const [y, m, d] = tx.date.split("-").map(Number);
+    if (!y || !m || !d) continue;
+    const jsDay = new Date(y, m - 1, d).getDay(); // 0=Sun..6=Sat
+    const monIdx = jsDay === 0 ? 6 : jsDay - 1;
+    totals[monIdx] += tx.amount;
+    uniqueDates[monIdx].add(tx.date);
+  }
+
+  const days: WeekdayStat[] = WEEKDAY_LABELS.map((label, idx) => {
+    const dayCount = uniqueDates[idx].size;
+    const totalSpent = totals[idx];
+    const avgSpend = dayCount > 0 ? Math.round(totalSpent / dayCount) : 0;
+    return {
+      dayIndex: idx,
+      label,
+      totalSpent,
+      dayCount,
+      avgSpend,
+      isWeekend: idx >= 5,
+    };
+  });
+
+  const weekdayActive = days.filter((d) => !d.isWeekend && d.dayCount > 0);
+  const weekendActive = days.filter((d) => d.isWeekend && d.dayCount > 0);
+
+  const weekdayAvg =
+    weekdayActive.length > 0
+      ? Math.round(
+          weekdayActive.reduce((s, d) => s + d.totalSpent, 0) /
+            weekdayActive.reduce((s, d) => s + d.dayCount, 0)
+        )
+      : 0;
+
+  const weekendAvg =
+    weekendActive.length > 0
+      ? Math.round(
+          weekendActive.reduce((s, d) => s + d.totalSpent, 0) /
+            weekendActive.reduce((s, d) => s + d.dayCount, 0)
+        )
+      : 0;
+
+  const weekendMultiplier =
+    weekdayAvg > 0 ? Math.round((weekendAvg / weekdayAvg) * 10) / 10 : 0;
+
+  const sortedByTotal = [...days]
+    .filter((d) => d.totalSpent > 0)
+    .sort((a, b) => b.totalSpent - a.totalSpent);
+
+  return {
+    days,
+    weekdayAvg,
+    weekendAvg,
+    weekendMultiplier,
+    peakDayLabel: sortedByTotal[0]?.label ?? null,
+  };
+}
+
+export interface SubBucketLeader {
+  id: string;
+  name: string;
+  icon: string;
+  parentName: string;
+  color: BucketColorKey;
+  spent: number;
+  allocated: number;
+  spentPct: number;
+  shareOfTotalPct: number;
+}
+
+export function computeSubBucketLeaderboard(
+  summary: CycleSummary
+): SubBucketLeader[] {
+  const list: SubBucketLeader[] = [];
+  for (const bStat of summary.bucketStats) {
+    for (const sub of bStat.subBuckets) {
+      if (sub.spent <= 0) continue;
+      list.push({
+        id: sub.subBucket.id,
+        name: sub.subBucket.name,
+        icon: sub.subBucket.icon,
+        parentName: bStat.bucket.name,
+        color: bStat.bucket.color,
+        spent: sub.spent,
+        allocated: sub.allocated,
+        spentPct: sub.spentPct,
+        shareOfTotalPct:
+          summary.totalSpent > 0
+            ? Math.round((sub.spent / summary.totalSpent) * 1000) / 10
+            : 0,
+      });
+    }
+  }
+  return list.sort((a, b) => b.spent - a.spent);
+}
+
+export interface TransactionMetrics {
+  avgTicket: number;
+  medianTicket: number;
+  txCount: number;
+  txPerWeek: number;
+  impulseSaved: number;
+}
+
+export function computeTransactionMetrics(
+  cycleTransactions: Transaction[],
+  wishlistItems: WishlistItem[]
+): TransactionMetrics {
+  const amounts = cycleTransactions
+    .filter((t) => t.type === "expense")
+    .map((t) => t.amount)
+    .sort((a, b) => a - b);
+
+  const txCount = amounts.length;
+  const total = amounts.reduce((s, a) => s + a, 0);
+  const avgTicket = txCount > 0 ? Math.round(total / txCount) : 0;
+
+  let medianTicket = 0;
+  if (txCount > 0) {
+    const mid = Math.floor(txCount / 2);
+    medianTicket =
+      txCount % 2 === 1
+        ? amounts[mid]
+        : Math.round((amounts[mid - 1] + amounts[mid]) / 2);
+  }
+
+  const impulseSaved = wishlistItems
+    .filter((w) => w.status === "skipped")
+    .reduce((s, w) => s + w.amount, 0);
+
+  return {
+    avgTicket,
+    medianTicket,
+    txCount,
+    txPerWeek: Math.round((txCount / 4.3) * 10) / 10,
+    impulseSaved,
+  };
+}
+
+export interface HealthPillars {
+  savingsScore: number; // max 30
+  pacingScore: number; // max 25
+  adherenceScore: number; // max 25
+  habitScore: number; // max 20
+}
+
+export interface FinancialHealthReport {
+  score: number;
+  grade: "A+" | "A" | "B" | "C" | "D";
+  pillars: HealthPillars;
+  forecast: CycleForecast;
+  weekdayProfile: WeekdayProfile;
+  subLeaderboard: SubBucketLeader[];
+  txMetrics: TransactionMetrics;
+  conclusions: string[];
+}
+
+export function computeFinancialHealthReport(
+  summary: CycleSummary,
+  cycleTransactions: Transaction[],
+  allTransactions: Transaction[],
+  noSpendDays: NoSpendDay[],
+  wishlistItems: WishlistItem[]
+): FinancialHealthReport {
+  const forecast = computeCycleForecast(summary);
+  const weekdayProfile = computeWeekdayProfile(cycleTransactions);
+  const subLeaderboard = computeSubBucketLeaderboard(summary);
+  const txMetrics = computeTransactionMetrics(cycleTransactions, wishlistItems);
+  const streaks = computeDisciplineStreaks(
+    allTransactions,
+    summary,
+    noSpendDays,
+    new Date()
+  );
+
+  // 1. Savings pillar (0-30): target >= 20% remaining/projected savings rate
+  const projectedRate =
+    summary.totalAvailable > 0
+      ? (forecast.projectedEndBalance / summary.totalAvailable) * 100
+      : 0;
+  const savingsScore = Math.max(
+    0,
+    Math.min(30, Math.round((projectedRate / 25) * 30))
+  );
+
+  // 2. Pacing pillar (0-25): spentPct vs cycle progressPct
+  const paceOvershoot = Math.max(0, summary.overallSpentPct - summary.cycle.progressPct);
+  const pacingScore = Math.max(0, Math.min(25, Math.round(25 - paceOvershoot * 0.8)));
+
+  // 3. Bucket adherence pillar (0-25): penalize buckets at warn90 / over
+  const totalBuckets = Math.max(1, summary.bucketStats.length);
+  let adherencePenalty = 0;
+  for (const stat of summary.bucketStats) {
+    if (stat.status === "over") adherencePenalty += 12;
+    else if (stat.status === "warn90") adherencePenalty += 6;
+    else if (stat.status === "warn75") adherencePenalty += 2;
+  }
+  const adherenceScore = Math.max(
+    0,
+    Math.min(25, Math.round(25 - (adherencePenalty / totalBuckets) * 2))
+  );
+
+  // 4. Habit pillar (0-20): under-budget streak + no-spend days + skipped impulse buys
+  const streakPts = Math.min(10, streaks.underBudgetStreak);
+  const noSpendPts = Math.min(6, streaks.noSpendCountThisCycle * 2);
+  const impulsePts = txMetrics.impulseSaved > 0 ? 4 : 0;
+  const habitScore = Math.min(20, streakPts + noSpendPts + impulsePts);
+
+  const score = Math.max(
+    0,
+    Math.min(100, savingsScore + pacingScore + adherenceScore + habitScore)
+  );
+
+  const grade: FinancialHealthReport["grade"] =
+    score >= 90
+      ? "A+"
+      : score >= 80
+        ? "A"
+        : score >= 68
+          ? "B"
+          : score >= 52
+            ? "C"
+            : "D";
+
+  // Generate concrete, data-driven monthly conclusions
+  const conclusions: string[] = [];
+
+  if (summary.totalSpent === 0) {
+    conclusions.push(
+      "Log expenses throughout the cycle to unlock end-of-month burn projections and habit conclusions."
+    );
+  } else {
+    if (forecast.onTrack) {
+      conclusions.push(
+        `At ${formatIDR(forecast.dailyBurnRate, { compact: true })}/day, you are on pace to finish the cycle with ${formatIDR(forecast.projectedEndBalance, { compact: true })} left.`
+      );
+    } else {
+      conclusions.push(
+        `Current burn of ${formatIDR(forecast.dailyBurnRate, { compact: true })}/day projects a ${formatIDR(Math.abs(forecast.projectedEndBalance), { compact: true })} shortfall—trim daily spend to ${formatIDR(summary.safeToSpendPerDay, { compact: true })}/day.`
+      );
+    }
+
+    const fastest = [...summary.bucketStats].sort(
+      (a, b) => b.burnRateDelta - a.burnRateDelta
+    )[0];
+    if (fastest && fastest.burnRateDelta > 8) {
+      conclusions.push(
+        `${fastest.bucket.name} is burning fastest (+${fastest.burnRateDelta}% ahead of cycle pace, ${fastest.spentPct}% used).`
+      );
+    } else if (fastest) {
+      conclusions.push(
+        `All buckets are pacing smoothly—highest utilization is ${fastest.bucket.name} at ${fastest.spentPct}%.`
+      );
+    }
+
+    if (weekdayProfile.weekendMultiplier >= 1.25) {
+      conclusions.push(
+        `Weekend spending averages ${weekdayProfile.weekendMultiplier}x higher than weekdays (${formatIDR(weekdayProfile.weekendAvg, { compact: true })} vs ${formatIDR(weekdayProfile.weekdayAvg, { compact: true })}/day).`
+      );
+    } else if (subLeaderboard[0]) {
+      conclusions.push(
+        `Top spending category is ${subLeaderboard[0].name} (${subLeaderboard[0].shareOfTotalPct}% of total spend, ${formatIDR(subLeaderboard[0].spent, { compact: true })}).`
+      );
+    }
+
+    if (txMetrics.impulseSaved > 0) {
+      conclusions.push(
+        `Cooldown wishlist discipline saved ${formatIDR(txMetrics.impulseSaved, { compact: true })} by skipping impulse buys.`
+      );
+    }
+  }
+
+  return {
+    score,
+    grade,
+    pillars: {
+      savingsScore,
+      pacingScore,
+      adherenceScore,
+      habitScore,
+    },
+    forecast,
+    weekdayProfile,
+    subLeaderboard,
+    txMetrics,
+    conclusions,
+  };
+}
+
+export function formatMonthlyReportText(
+  summary: CycleSummary,
+  report: FinancialHealthReport,
+  wrapped: MonthlyWrappedSummary
+): string {
+  const lines = [
+    `Alokasi Monthly Report (${summary.cycle.label})`,
+    `Health Score: ${report.score}/100 (Grade ${report.grade})`,
+    `Spent: ${formatIDR(summary.totalSpent)} / ${formatIDR(summary.totalAvailable)} (${summary.overallSpentPct}%)`,
+    `Remaining: ${formatIDR(summary.totalRemaining)} · Savings Rate: ${wrapped.savingsRatePct}%`,
+    `Daily Burn Rate: ${formatIDR(report.forecast.dailyBurnRate)}/day`,
+    `Projected End Balance: ${formatIDR(report.forecast.projectedEndBalance)}`,
+    "",
+    "Key Conclusions:",
+    ...report.conclusions.map((c) => `- ${c}`),
+  ];
+  return lines.join("\n");
 }

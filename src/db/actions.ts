@@ -1,5 +1,6 @@
 import { allocateByPercentage, computeRolloverOutcome, validatePercentages } from "@/lib/allocator";
 import type { CycleSummary } from "@/lib/allocator";
+import { extractLearnableKeyword } from "@/lib/merchantRules";
 import { createId } from "@/lib/utils";
 import { db, type AlokasiDB } from "./database";
 import {
@@ -18,6 +19,7 @@ import type {
   CycleType,
   FixedCost,
   IOURecord,
+  MerchantRule,
   QuickTemplate,
   RecurringRule,
   SavingsGoal,
@@ -53,6 +55,9 @@ export async function completeOnboarding(
     paydayDay: number;
     bucketPercentages: Record<string, number>;
     cycleKey: string;
+    allowanceWalletId?: string;
+    customWalletName?: string;
+    creditAllowanceToWallet?: boolean;
   },
   database: AlokasiDB = db
 ): Promise<void> {
@@ -65,23 +70,67 @@ export async function completeOnboarding(
     throw new Error("Bucket percentages must total exactly 100%");
   }
 
-  await database.transaction("rw", [database.settings, database.buckets], async () => {
-    for (const bucket of buckets) {
-      const nextPct = params.bucketPercentages[bucket.id];
-      if (typeof nextPct === "number") {
-        await database.buckets.update(bucket.id, { percentage: nextPct });
+  const cleanAllowance = Math.max(0, Math.round(params.monthlyAllowance));
+  const shouldCredit = params.creditAllowanceToWallet ?? true;
+
+  await database.transaction(
+    "rw",
+    [database.settings, database.buckets, database.wallets],
+    async () => {
+      for (const bucket of buckets) {
+        const nextPct = params.bucketPercentages[bucket.id];
+        if (typeof nextPct === "number") {
+          await database.buckets.update(bucket.id, { percentage: nextPct });
+        }
       }
+
+      let targetWalletId = params.allowanceWalletId ?? "w_bank";
+      const customName = params.customWalletName?.trim();
+
+      if (customName) {
+        const existingCount = await database.wallets.count();
+        targetWalletId = createId("w");
+        await database.wallets.put({
+          id: targetWalletId,
+          name: customName,
+          icon: "account_balance",
+          initialBalance: shouldCredit ? cleanAllowance : 0,
+          sortOrder: existingCount,
+        });
+      } else if (shouldCredit) {
+        const existingWallet = await database.wallets.get(targetWalletId);
+        if (existingWallet) {
+          await database.wallets.update(targetWalletId, {
+            initialBalance: existingWallet.initialBalance + cleanAllowance,
+          });
+        }
+      }
+
+      await updateSettings(
+        {
+          monthlyAllowance: cleanAllowance,
+          cycleType: params.cycleType,
+          paydayDay: Math.max(1, Math.min(31, Math.round(params.paydayDay))),
+          defaultAllowanceWalletId: targetWalletId,
+          onboardingCompleted: true,
+          lastActiveCycleKey: params.cycleKey,
+        },
+        database
+      );
     }
-    await updateSettings(
-      {
-        monthlyAllowance: Math.max(0, Math.round(params.monthlyAllowance)),
-        cycleType: params.cycleType,
-        paydayDay: Math.max(1, Math.min(31, Math.round(params.paydayDay))),
-        onboardingCompleted: true,
-        lastActiveCycleKey: params.cycleKey,
-      },
-      database
-    );
+  );
+}
+
+export async function depositAllowanceToWallet(
+  walletId: string,
+  amount: number,
+  database: AlokasiDB = db
+): Promise<void> {
+  const wallet = await database.wallets.get(walletId);
+  if (!wallet) return;
+  const clean = Math.max(0, Math.round(amount));
+  await database.wallets.update(walletId, {
+    initialBalance: wallet.initialBalance + clean,
   });
 }
 

@@ -10,16 +10,21 @@ import type {
   RecurringRule,
   SavingsGoal,
   Transaction,
+  WishlistItem,
 } from "@/db/types";
 import { computeCycleSummary } from "../allocator";
 import {
   computeBucketDonutData,
+  computeCycleForecast,
   computeDailySpendMap,
   computeDisciplineStreaks,
+  computeFinancialHealthReport,
   computeGoalProjection,
   computeMonthlyTrends,
   computeMonthlyWrapped,
   computeTopTags,
+  computeTransactionMetrics,
+  computeWeekdayProfile,
   getDueRecurringRules,
 } from "../analytics";
 import { getCycleWindow } from "../cycle";
@@ -177,5 +182,45 @@ describe("Phase 2 analytics & discipline helpers", () => {
     expect(proj.remainingAmount).toBe(4_000_000);
     expect(proj.monthsLeft).toBe(4);
     expect(proj.recommendedPerMonth).toBe(1_000_000);
+  });
+
+  it("computes forecast, weekday profile, ticket metrics, and health report", () => {
+    const forecast = computeCycleForecast(summary);
+    expect(forecast.dailyBurnRate).toBe(10_000);
+    expect(forecast.projectedEndSpend).toBe(310_000);
+    expect(forecast.onTrack).toBe(true);
+
+    const profile = computeWeekdayProfile(cycleTxs);
+    // 2026-12-02 is Wednesday (index 2)
+    expect(profile.days[2].totalSpent).toBe(150_000);
+    expect(profile.peakDayLabel).toBe("Wed");
+
+    const wishlist: WishlistItem[] = [
+      {
+        id: "w1",
+        name: "Shoes",
+        amount: 350_000,
+        bucketId: "b_wants",
+        note: "",
+        cooldownHours: 48,
+        createdAt: 1,
+        unlockAt: 2,
+        status: "skipped",
+      },
+    ];
+    const metrics = computeTransactionMetrics(cycleTxs, wishlist);
+    expect(metrics.avgTicket).toBe(75_000);
+    expect(metrics.medianTicket).toBe(75_000);
+    expect(metrics.impulseSaved).toBe(350_000);
+
+    const report = computeFinancialHealthReport(
+      summary,
+      cycleTxs,
+      sampleTxs,
+      noSpendDays,
+      wishlist
+    );
+    expect(report.score).toBeGreaterThanOrEqual(70);
+    expect(report.conclusions.length).toBeGreaterThanOrEqual(2);
   });
 });

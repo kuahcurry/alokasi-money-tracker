@@ -105,14 +105,31 @@
   scrollbar-width: none;
 }
 
+.safe-top-pad {
+  padding-top: calc(
+    max(env(safe-area-inset-top, 0px), var(--native-status-bar-pad, 0px)) + 0.75rem
+  );
+}
+
 @keyframes sheetSlideUp {
   from {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translateY(28px) scale(0.99);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sheetSlideDown {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(28px) scale(0.99);
   }
 }
 
@@ -125,8 +142,44 @@
   }
 }
 
-.animate-sheet-up {
-  animation: sheetSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+@keyframes fadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes tabEnter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.sheet-overlay[data-state="open"] {
+  animation: fadeIn 180ms ease-out forwards;
+}
+
+.sheet-overlay[data-state="closed"] {
+  animation: fadeOut 150ms ease-in forwards;
+}
+
+.sheet-content[data-state="open"] {
+  animation: sheetSlideUp 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.sheet-content[data-state="closed"] {
+  animation: sheetSlideDown 170ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.animate-tab-in {
+  animation: tabEnter 160ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .animate-fade-in {
@@ -134,7 +187,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-sheet-up,
+  .sheet-overlay[data-state="open"],
+  .sheet-overlay[data-state="closed"],
+  .sheet-content[data-state="open"],
+  .sheet-content[data-state="closed"],
+  .animate-tab-in,
   .animate-fade-in {
     animation: none;
   }

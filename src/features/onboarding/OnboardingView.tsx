@@ -1,9 +1,10 @@
 import { useMemo, useState } from "react";
+import * as Switch from "@radix-ui/react-switch";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import { completeOnboarding } from "@/db/actions";
-import type { Bucket, CycleType } from "@/db/types";
+import type { Bucket, CycleType, Wallet } from "@/db/types";
 import { allocateByPercentage, validatePercentages } from "@/lib/allocator";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
 import { getCycleWindow } from "@/lib/cycle";
@@ -12,13 +13,25 @@ import { cn } from "@/lib/utils";
 
 interface OnboardingViewProps {
   buckets: Bucket[];
+  wallets: Wallet[];
   onCompleted: () => void;
 }
 
 const ALLOWANCE_PRESETS = [1_500_000, 3_000_000, 5_000_000, 7_500_000];
 
-export function OnboardingView({ buckets, onCompleted }: OnboardingViewProps) {
+export function OnboardingView({
+  buckets,
+  wallets,
+  onCompleted,
+}: OnboardingViewProps) {
   const [allowanceInput, setAllowanceInput] = useState("3.000.000");
+  const [selectedWalletId, setSelectedWalletId] = useState<string>(
+    wallets.find((w) => w.id === "w_bank")?.id ?? wallets[0]?.id ?? "w_bank"
+  );
+  const [useCustomBank, setUseCustomBank] = useState(false);
+  const [customBankName, setCustomBankName] = useState("");
+  const [creditToWallet, setCreditToWallet] = useState(true);
+
   const [cycleType, setCycleType] = useState<CycleType>("monthly");
   const [paydayDay, setPaydayDay] = useState(1);
   const [percentages, setPercentages] = useState<Record<string, number>>(() => {
@@ -49,6 +62,11 @@ export function OnboardingView({ buckets, onCompleted }: OnboardingViewProps) {
     [allowanceAmount, buckets, percentages]
   );
 
+  const activeAccountLabel = useMemo(() => {
+    if (useCustomBank) return customBankName.trim() || "Custom Bank";
+    return wallets.find((w) => w.id === selectedWalletId)?.name ?? "Bank Debit";
+  }, [useCustomBank, customBankName, wallets, selectedWalletId]);
+
   const applyPreset = (splits: number[]) => {
     const next: Record<string, number> = {};
     buckets.forEach((b, idx) => {
@@ -59,6 +77,7 @@ export function OnboardingView({ buckets, onCompleted }: OnboardingViewProps) {
 
   const handleStart = async () => {
     if (allowanceAmount <= 0 || !pctCheck.isValid) return;
+    if (useCustomBank && !customBankName.trim()) return;
     setSaving(true);
     try {
       const cycle = getCycleWindow(new Date(), cycleType, paydayDay);
@@ -68,6 +87,9 @@ export function OnboardingView({ buckets, onCompleted }: OnboardingViewProps) {
         paydayDay,
         bucketPercentages: percentages,
         cycleKey: cycle.cycleKey,
+        allowanceWalletId: useCustomBank ? undefined : selectedWalletId,
+        customWalletName: useCustomBank ? customBankName.trim() : undefined,
+        creditAllowanceToWallet: creditToWallet,
       });
       onCompleted();
     } finally {
@@ -76,8 +98,8 @@ export function OnboardingView({ buckets, onCompleted }: OnboardingViewProps) {
   };
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between bg-canvas px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-8">
-      <div className="space-y-6">
+    <div className="safe-top-pad mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between bg-canvas px-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+      <div className="space-y-6 pt-2">
         <div className="space-y-2">
           <div className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-primary">
             <Icon name="pie_chart" size={16} filled />
@@ -87,7 +109,7 @@ export function OnboardingView({ buckets, onCompleted }: OnboardingViewProps) {
             Partition your monthly allowance by percentage
           </h1>
           <p className="text-sm text-muted text-pretty">
-            Set your IDR allowance, pick your payday cycle, and split it into clean envelopes. Everything stays private and offline on your device.
+            Set your IDR allowance, choose where it sits, and split it into clean envelopes. Everything stays private and offline on your device.
           </p>
         </div>
 
@@ -135,6 +157,82 @@ export function OnboardingView({ buckets, onCompleted }: OnboardingViewProps) {
                 {formatIDR(preset, { compact: true })}
               </button>
             ))}
+          </div>
+        </Card>
+
+        {/* Allowance Bank / Account Selection */}
+        <Card className="space-y-3.5 p-4">
+          <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
+            Which Bank or Account Holds This?
+          </span>
+
+          <div className="flex flex-wrap gap-2">
+            {wallets.map((w) => {
+              const active = !useCustomBank && selectedWalletId === w.id;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  onClick={() => {
+                    setUseCustomBank(false);
+                    setSelectedWalletId(w.id);
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                    active
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-surface-high text-muted hover:text-foreground"
+                  )}
+                >
+                  <Icon name={w.icon} size={15} />
+                  <span>{w.name}</span>
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              onClick={() => setUseCustomBank(true)}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                useCustomBank
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border bg-surface-high text-muted hover:text-foreground"
+              )}
+            >
+              <Icon name="add" size={15} />
+              <span>Custom Bank</span>
+            </button>
+          </div>
+
+          {useCustomBank && (
+            <input
+              type="text"
+              value={customBankName}
+              onChange={(e) => setCustomBankName(e.target.value)}
+              placeholder="e.g., BCA, Mandiri, SeaBank, GoPay"
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-primary"
+            />
+          )}
+
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-foreground">
+                Credit starting balance automatically
+              </p>
+              <p className="truncate text-[11px] text-muted tabular-nums">
+                {creditToWallet
+                  ? `${formatIDR(allowanceAmount, { compact: true })} -> ${activeAccountLabel}`
+                  : "Keep wallet starting balance at Rp 0"}
+              </p>
+            </div>
+            <Switch.Root
+              checked={creditToWallet}
+              onCheckedChange={setCreditToWallet}
+              className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            >
+              <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+            </Switch.Root>
           </div>
         </Card>
 
@@ -273,7 +371,12 @@ export function OnboardingView({ buckets, onCompleted }: OnboardingViewProps) {
         <Button
           size="lg"
           className="w-full"
-          disabled={saving || allowanceAmount <= 0 || !pctCheck.isValid}
+          disabled={
+            saving ||
+            allowanceAmount <= 0 ||
+            !pctCheck.isValid ||
+            (useCustomBank && !customBankName.trim())
+          }
           onClick={handleStart}
         >
           <span>{saving ? "Setting up..." : "Start Tracking"}</span>

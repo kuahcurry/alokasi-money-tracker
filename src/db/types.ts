@@ -39,6 +39,11 @@ export interface AppSettings {
   githubGistId?: string;
   githubUsername?: string;
   lastGistSyncedAt?: number;
+  autoSyncGist?: boolean;
+  defaultAllowanceWalletId?: string;
+  dailyReminderEnabled?: boolean;
+  dailyReminderTime?: string;
+  billReminderEnabled?: boolean;
   updatedAt: number;
 }
 
@@ -188,6 +193,16 @@ export interface NoSpendDay {
   markedAt: number;
 }
 
+export interface MerchantRule {
+  id: string;
+  keyword: string;
+  bucketId: string;
+  subBucketId?: string;
+  walletId?: string;
+  hitCount: number;
+  updatedAt: number;
+}
+
 export interface BackupPayload {
   version: 1 | 2;
   exportedAt: number;
@@ -206,5 +221,6 @@ export interface BackupPayload {
     wishlistItems?: WishlistItem[];
     ious?: IOURecord[];
     noSpendDays?: NoSpendDay[];
+    merchantRules?: MerchantRule[];
   };
 }

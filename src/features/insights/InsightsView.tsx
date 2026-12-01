@@ -2,17 +2,25 @@ import { useMemo, useState } from "react";
 import { DonutChart } from "@/components/charts/DonutChart";
 import { SpendingHeatmap } from "@/components/charts/SpendingHeatmap";
 import { TrendBarChart } from "@/components/charts/TrendBarChart";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
-import type { AppSettings, NoSpendDay, Transaction } from "@/db/types";
+import type {
+  AppSettings,
+  NoSpendDay,
+  Transaction,
+  WishlistItem,
+} from "@/db/types";
 import type { CycleSummary } from "@/lib/allocator";
 import {
   computeBucketDonutData,
+  computeFinancialHealthReport,
   computeMonthlyTrends,
   computeMonthlyWrapped,
   computeTopTags,
+  formatMonthlyReportText,
 } from "@/lib/analytics";
 import { formatIDR } from "@/lib/currency";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
@@ -24,6 +32,7 @@ interface InsightsViewProps {
   cycleTransactions: Transaction[];
   allTransactions: Transaction[];
   noSpendDays: NoSpendDay[];
+  wishlistItems: WishlistItem[];
 }
 
 export function InsightsView({
@@ -32,9 +41,11 @@ export function InsightsView({
   cycleTransactions,
   allTransactions,
   noSpendDays,
+  wishlistItems,
 }: InsightsViewProps) {
   const masked = settings.privacyBlur;
   const [wrappedOpen, setWrappedOpen] = useState(false);
+  const [copiedReport, setCopiedReport] = useState(false);
 
   const donut = useMemo(() => computeBucketDonutData(summary), [summary]);
   const trends = useMemo(
@@ -49,6 +60,29 @@ export function InsightsView({
     () => computeMonthlyWrapped(summary, cycleTransactions, noSpendDays),
     [summary, cycleTransactions, noSpendDays]
   );
+  const health = useMemo(
+    () =>
+      computeFinancialHealthReport(
+        summary,
+        cycleTransactions,
+        allTransactions,
+        noSpendDays,
+        wishlistItems
+      ),
+    [summary, cycleTransactions, allTransactions, noSpendDays, wishlistItems]
+  );
+
+  const maxWeekdayAvg = Math.max(
+    1,
+    ...health.weekdayProfile.days.map((d) => d.avgSpend)
+  );
+
+  const handleCopySummary = async () => {
+    const text = formatMonthlyReportText(summary, health, wrapped);
+    await navigator.clipboard?.writeText(text);
+    setCopiedReport(true);
+    window.setTimeout(() => setCopiedReport(false), 2000);
+  };
 
   return (
     <div className="space-y-5 pb-4">
@@ -56,7 +90,7 @@ export function InsightsView({
         <div>
           <h1 className="text-xl font-bold tracking-tight text-foreground">Insights</h1>
           <p className="text-xs text-muted">
-            Breakdown, daily heatmap & 6-month trends
+            Monthly health score, forecast & conclusions
           </p>
         </div>
 
@@ -70,32 +104,156 @@ export function InsightsView({
         </button>
       </header>
 
-      {/* Cycle Pacing Overview */}
-      <Card className="grid grid-cols-2 gap-3 p-4">
-        <div>
-          <p className="text-xs text-muted">Cycle Elapsed</p>
-          <p className="mt-0.5 text-xl font-bold text-foreground tabular-nums">
-            {Math.round(summary.cycle.progressPct)}%
-          </p>
-          <p className="text-[11px] text-muted tabular-nums">
-            Day {summary.cycle.daysElapsed} of {summary.cycle.totalDays}
-          </p>
-        </div>
-        <div className="text-right">
-          <p className="text-xs text-muted">Allowance Used</p>
-          <p
+      {/* Executive Monthly Health & Conclusions */}
+      <Card className="space-y-4 p-4">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-muted">
+              Monthly Health Score
+            </p>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
+                {health.score}
+              </span>
+              <span className="text-xs font-medium text-muted">/ 100</span>
+            </div>
+          </div>
+
+          <div
             className={cn(
-              "mt-0.5 text-xl font-bold tabular-nums",
-              summary.overallSpentPct > summary.cycle.progressPct + 10
-                ? "text-warning"
-                : "text-primary"
+              "flex size-12 items-center justify-center rounded-2xl border text-lg font-bold",
+              health.score >= 80
+                ? "border-primary/40 bg-primary/15 text-primary"
+                : health.score >= 60
+                  ? "border-warning/40 bg-warning/15 text-warning"
+                  : "border-danger/40 bg-danger/15 text-danger"
             )}
           >
-            {summary.overallSpentPct}%
-          </p>
-          <p className="text-[11px] text-muted tabular-nums">
-            {formatIDR(summary.totalSpent, { compact: true, masked })} spent
-          </p>
+            {health.grade}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-4 gap-2 text-[11px]">
+          {[
+            { label: "Savings", val: health.pillars.savingsScore, max: 30 },
+            { label: "Pacing", val: health.pillars.pacingScore, max: 25 },
+            { label: "Buckets", val: health.pillars.adherenceScore, max: 25 },
+            { label: "Habits", val: health.pillars.habitScore, max: 20 },
+          ].map((p) => (
+            <div
+              key={p.label}
+              className="space-y-1 rounded-xl border border-border bg-surface-high p-2"
+            >
+              <div className="flex items-center justify-between tabular-nums">
+                <span className="text-muted">{p.label}</span>
+                <span className="font-semibold text-foreground">
+                  {p.val}/{p.max}
+                </span>
+              </div>
+              <ProgressBar
+                valuePct={(p.val / p.max) * 100}
+                heightClass="h-1"
+                barClassName="bg-primary"
+              />
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-2 border-t border-border pt-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+              Monthly Conclusions
+            </span>
+            <button
+              type="button"
+              onClick={handleCopySummary}
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:opacity-80 cursor-pointer"
+            >
+              <Icon name={copiedReport ? "check" : "content_copy"} size={13} />
+              <span>{copiedReport ? "Copied" : "Copy Report"}</span>
+            </button>
+          </div>
+          <ul className="space-y-1.5">
+            {health.conclusions.map((line, idx) => (
+              <li
+                key={idx}
+                className="flex items-start gap-2 text-xs text-foreground text-pretty"
+              >
+                <Icon
+                  name="arrow_right"
+                  size={15}
+                  className="mt-0.5 shrink-0 text-primary"
+                />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Card>
+
+      {/* End-of-Cycle Forecast & Runway */}
+      <Card className="space-y-3 p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-foreground">
+            End-of-Cycle Forecast
+          </h2>
+          <span
+            className={cn(
+              "rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
+              health.forecast.onTrack
+                ? "border-primary/30 bg-primary/12 text-primary"
+                : "border-danger/30 bg-danger/12 text-danger"
+            )}
+          >
+            {health.forecast.onTrack ? "Surplus pace" : "Deficit risk"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 text-xs">
+          <div className="rounded-2xl border border-border bg-surface-high p-3">
+            <p className="text-muted">Projected Spend</p>
+            <p className="mt-0.5 text-base font-bold text-foreground tabular-nums">
+              {formatIDR(health.forecast.projectedEndSpend, {
+                compact: true,
+                masked,
+              })}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-surface-high p-3 text-right">
+            <p className="text-muted">Projected Closing</p>
+            <p
+              className={cn(
+                "mt-0.5 text-base font-bold tabular-nums",
+                health.forecast.projectedEndBalance >= 0
+                  ? "text-primary"
+                  : "text-danger"
+              )}
+            >
+              {formatIDR(health.forecast.projectedEndBalance, {
+                compact: true,
+                signed: true,
+                masked,
+              })}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-surface-high p-3">
+            <p className="text-muted">Current Burn Rate</p>
+            <p className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
+              {formatIDR(health.forecast.dailyBurnRate, {
+                compact: true,
+                masked,
+              })}
+              /day
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-surface-high p-3 text-right">
+            <p className="text-muted">Balance Runway</p>
+            <p className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
+              {health.forecast.runwayDays === null
+                ? "Full cycle"
+                : `${health.forecast.runwayDays} days left`}
+            </p>
+          </div>
         </div>
       </Card>
 
@@ -118,6 +276,122 @@ export function InsightsView({
             slices={donut.slices}
             masked={masked}
           />
+        )}
+      </Card>
+
+      {/* Weekday vs Weekend Habit Profile */}
+      <Card className="space-y-3 p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-foreground">
+            Weekday vs. Weekend Habit
+          </h2>
+          {health.weekdayProfile.weekendMultiplier > 0 && (
+            <span className="text-[11px] font-semibold text-muted tabular-nums">
+              Weekend {health.weekdayProfile.weekendMultiplier}x
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-7 items-end gap-2 pt-2" style={{ height: "100px" }}>
+          {health.weekdayProfile.days.map((d) => {
+            const heightPx =
+              d.avgSpend > 0 ? Math.max(8, Math.round((d.avgSpend / maxWeekdayAvg) * 64)) : 4;
+            return (
+              <div
+                key={d.label}
+                className="flex h-full flex-col items-center justify-end gap-1.5"
+              >
+                <div
+                  style={{ height: `${heightPx}px` }}
+                  className={cn(
+                    "w-full max-w-[24px] rounded-t-lg",
+                    d.avgSpend === 0
+                      ? "bg-surface-highest"
+                      : d.isWeekend
+                        ? "bg-warning"
+                        : "bg-primary"
+                  )}
+                />
+                <span className="text-[10px] font-medium text-muted">{d.label}</span>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center justify-between border-t border-border pt-2.5 text-xs tabular-nums">
+          <span className="text-muted">
+            Weekday avg:{" "}
+            <strong className="text-foreground">
+              {formatIDR(health.weekdayProfile.weekdayAvg, { compact: true, masked })}
+            </strong>
+          </span>
+          <span className="text-muted">
+            Weekend avg:{" "}
+            <strong className="text-warning">
+              {formatIDR(health.weekdayProfile.weekendAvg, { compact: true, masked })}
+            </strong>
+          </span>
+        </div>
+      </Card>
+
+      {/* Budget Variance & Sub-Bucket Leaderboard */}
+      <Card className="space-y-4 p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-foreground">
+            Sub-Bucket Leaderboard & Ticket Size
+          </h2>
+          <span className="text-[11px] text-muted tabular-nums">
+            {health.txMetrics.txCount} expenses
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+          <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+            <p className="text-[11px] text-muted">Avg Spend</p>
+            <p className="mt-0.5 font-semibold text-foreground">
+              {formatIDR(health.txMetrics.avgTicket, { compact: true, masked })}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+            <p className="text-[11px] text-muted">Median</p>
+            <p className="mt-0.5 font-semibold text-foreground">
+              {formatIDR(health.txMetrics.medianTicket, { compact: true, masked })}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
+            <p className="text-[11px] text-muted">Frequency</p>
+            <p className="mt-0.5 font-semibold text-foreground">
+              {health.txMetrics.txPerWeek}/wk
+            </p>
+          </div>
+        </div>
+
+        {health.subLeaderboard.length > 0 && (
+          <div className="space-y-2 border-t border-border pt-3">
+            {health.subLeaderboard.slice(0, 5).map((sub) => {
+              const token = BUCKET_COLOR_TOKENS[sub.color];
+              return (
+                <div
+                  key={sub.id}
+                  className="flex items-center justify-between text-xs"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Icon name={sub.icon} size={15} className={token.text} />
+                    <span className="truncate font-medium text-foreground">
+                      {sub.name}
+                    </span>
+                    <span className="text-[11px] text-muted">({sub.parentName})</span>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <span className="font-semibold text-foreground">
+                      {formatIDR(sub.spent, { compact: true, masked })}
+                    </span>
+                    <span className="ml-2 text-muted">{sub.shareOfTotalPct}%</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         )}
       </Card>
 
@@ -247,12 +521,12 @@ export function InsightsView({
         open={wrappedOpen}
         onOpenChange={setWrappedOpen}
         title="Monthly Wrapped"
-        description={`Scorecard for ${summary.cycle.label}`}
+        description={`Executive conclusion for ${summary.cycle.label}`}
       >
         <div className="space-y-4">
           <Card tone="high" className="space-y-1 p-5 text-center">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Cycle Remaining / Saved
+              Health Grade {health.grade} · {health.score}/100
             </p>
             <p
               className={cn(
@@ -321,6 +595,11 @@ export function InsightsView({
               </span>
             </Card>
           )}
+
+          <Button variant="tonal" className="w-full" onClick={handleCopySummary}>
+            <Icon name={copiedReport ? "check" : "content_copy"} size={16} />
+            <span>{copiedReport ? "Copied Monthly Summary" : "Copy Monthly Summary"}</span>
+          </Button>
         </div>
       </Sheet>
     </div>

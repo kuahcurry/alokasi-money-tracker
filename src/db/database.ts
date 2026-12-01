@@ -5,6 +5,7 @@ import type {
   CycleSnapshot,
   FixedCost,
   IOURecord,
+  MerchantRule,
   NoSpendDay,
   QuickTemplate,
   RecurringRule,
@@ -29,6 +30,7 @@ export class AlokasiDB extends Dexie {
   wishlistItems!: EntityTable<WishlistItem, "id">;
   ious!: EntityTable<IOURecord, "id">;
   noSpendDays!: EntityTable<NoSpendDay, "date">;
+  merchantRules!: EntityTable<MerchantRule, "id">;
 
   constructor(name = "alokasi_db") {
     super(name);
@@ -53,6 +55,10 @@ export class AlokasiDB extends Dexie {
       wishlistItems: "id, status, unlockAt",
       ious: "id, status, direction, createdAt",
       noSpendDays: "date",
+    });
+
+    this.version(4).stores({
+      merchantRules: "id, keyword, updatedAt",
     });
   }
 }

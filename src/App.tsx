@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { App as CapApp } from "@capacitor/app";
+import { Capacitor } from "@capacitor/core";
 import { Icon } from "@/components/ui/Icon";
 import type { Transaction } from "@/db/types";
 import { ActivityView } from "@/features/activity/ActivityView";
@@ -63,6 +65,13 @@ export default function App() {
   const [locked, setLocked] = useState(false);
   const initialLockCheckedRef = useRef(false);
   const hiddenAtRef = useRef<number | null>(null);
+  const historyStackRef = useRef<NavTab[]>(["home"]);
+  const activeTabRef = useRef<NavTab>("home");
+  const quickAddOpenRef = useRef(false);
+  const lastBackPressRef = useRef(0);
+
+  activeTabRef.current = activeTab;
+  quickAddOpenRef.current = quickAddOpen;
 
   useEffect(() => {
     if (!ready || !settings) return;
@@ -121,8 +130,62 @@ export default function App() {
     if (opts?.planSubTab) {
       setPlanSubTab(opts.planSubTab);
     }
+    if (tab !== activeTab) {
+      const stack = historyStackRef.current;
+      if (stack[stack.length - 1] !== tab) {
+        historyStackRef.current = [...stack.slice(-9), tab];
+      }
+    }
     setActiveTab(tab);
   };
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+
+    CapApp.addListener("backButton", () => {
+      if (quickAddOpenRef.current) {
+        setQuickAddOpen(false);
+        return;
+      }
+
+      const openDialog = document.querySelector('[role="dialog"][data-state="open"]');
+      if (openDialog) {
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+        );
+        return;
+      }
+
+      if (historyStackRef.current.length > 1) {
+        const nextStack = historyStackRef.current.slice(0, -1);
+        historyStackRef.current = nextStack;
+        const target = nextStack[nextStack.length - 1] ?? "home";
+        setActiveTab(target);
+        return;
+      }
+
+      if (activeTabRef.current !== "home") {
+        historyStackRef.current = ["home"];
+        setActiveTab("home");
+        return;
+      }
+
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        void CapApp.exitApp();
+      } else {
+        lastBackPressRef.current = now;
+        setToast("Press back again to exit");
+      }
+    }).then((handle) => {
+      listenerHandle = handle;
+    });
+
+    return () => {
+      void listenerHandle?.remove();
+    };
+  }, []);
 
   const openQuickAdd = (opts?: {
     tab?: "expense" | "income" | "transfer";
@@ -150,6 +213,7 @@ export default function App() {
     return (
       <OnboardingView
         buckets={activeBuckets}
+        wallets={wallets}
         onCompleted={() => setToast("Allowance configured")}
       />
     );
@@ -172,87 +236,98 @@ export default function App() {
   );
   const showPlanBadge = dueRecurringRules.length > 0 || hasUnlockedWishlist;
 
+  const visibleDueBills =
+    settings.billReminderEnabled === false ? [] : dueRecurringRules;
+
   return (
     <div className="relative mx-auto min-h-dvh w-full max-w-md bg-canvas text-foreground">
-      <main className="px-4 pb-28 pt-3">
-        {activeTab === "home" && (
-          <DashboardView
-            settings={settings}
-            summary={summary}
-            buckets={buckets}
-            subBuckets={subBuckets}
-            wallets={wallets}
-            cycleTransactions={cycleTransactions}
-            dueRecurringRules={dueRecurringRules}
-            onOpenQuickAdd={openQuickAdd}
-            onNavigateTab={navigateTab}
-            onNotify={setToast}
-          />
-        )}
+      <main className="safe-top-pad px-4 pb-28">
+        <div key={activeTab} className="animate-tab-in">
+          {activeTab === "home" && (
+            <DashboardView
+              settings={settings}
+              summary={summary}
+              buckets={buckets}
+              subBuckets={subBuckets}
+              wallets={wallets}
+              cycleTransactions={cycleTransactions}
+              dueRecurringRules={visibleDueBills}
+              onOpenQuickAdd={openQuickAdd}
+              onNavigateTab={navigateTab}
+              onNotify={setToast}
+            />
+          )}
 
-        {activeTab === "buckets" && (
-          <BucketsView
-            settings={settings}
-            summary={summary}
-            activeBuckets={activeBuckets}
-            subBuckets={subBuckets}
-            fixedCosts={fixedCosts}
-            wallets={wallets}
-            onNotify={setToast}
-          />
-        )}
+          {activeTab === "buckets" && (
+            <BucketsView
+              settings={settings}
+              summary={summary}
+              activeBuckets={activeBuckets}
+              subBuckets={subBuckets}
+              fixedCosts={fixedCosts}
+              wallets={wallets}
+              onNotify={setToast}
+            />
+          )}
 
-        {activeTab === "activity" && (
-          <ActivityView
-            settings={settings}
-            summary={summary}
-            buckets={buckets}
-            subBuckets={subBuckets}
-            wallets={wallets}
-            allTransactions={allTransactions}
-            onEditTransaction={(tx) => openQuickAdd({ tx })}
-          />
-        )}
+          {activeTab === "activity" && (
+            <ActivityView
+              settings={settings}
+              summary={summary}
+              buckets={buckets}
+              subBuckets={subBuckets}
+              wallets={wallets}
+              allTransactions={allTransactions}
+              onEditTransaction={(tx) => openQuickAdd({ tx })}
+            />
+          )}
 
-        {activeTab === "insights" && (
-          <InsightsView
-            settings={settings}
-            summary={summary}
-            cycleTransactions={cycleTransactions}
-            allTransactions={allTransactions}
-            noSpendDays={noSpendDays}
-          />
-        )}
+          {activeTab === "insights" && (
+            <InsightsView
+              settings={settings}
+              summary={summary}
+              cycleTransactions={cycleTransactions}
+              allTransactions={allTransactions}
+              noSpendDays={noSpendDays}
+              wishlistItems={wishlistItems}
+            />
+          )}
 
-        {activeTab === "plan" && (
-          <PlanView
-            key={planSubTab}
-            settings={settings}
-            summary={summary}
-            activeBuckets={activeBuckets}
-            wallets={wallets}
-            allTransactions={allTransactions}
-            recurringRules={recurringRules}
-            dueRecurringRules={dueRecurringRules}
-            savingsGoals={savingsGoals}
-            wishlistItems={wishlistItems}
-            ious={ious}
-            noSpendDays={noSpendDays}
-            initialSubTab={planSubTab}
-            onNotify={setToast}
-          />
-        )}
+          {activeTab === "plan" && (
+            <PlanView
+              key={planSubTab}
+              settings={settings}
+              summary={summary}
+              activeBuckets={activeBuckets}
+              wallets={wallets}
+              allTransactions={allTransactions}
+              recurringRules={recurringRules}
+              dueRecurringRules={dueRecurringRules}
+              savingsGoals={savingsGoals}
+              wishlistItems={wishlistItems}
+              ious={ious}
+              noSpendDays={noSpendDays}
+              initialSubTab={planSubTab}
+              onNotify={setToast}
+            />
+          )}
 
-        {activeTab === "settings" && (
-          <SettingsView
-            settings={settings}
-            activeBuckets={activeBuckets}
-            wallets={wallets}
-            templates={templates}
-            onBack={() => setActiveTab(previousTab)}
-            onNotify={setToast}
-          />
-        )}
+          {activeTab === "settings" && (
+            <SettingsView
+              settings={settings}
+              activeBuckets={activeBuckets}
+              wallets={wallets}
+              templates={templates}
+              onBack={() => {
+                if (historyStackRef.current.length > 1) {
+                  historyStackRef.current = historyStackRef.current.slice(0, -1);
+                }
+                setActiveTab(previousTab);
+              }}
+              onNotify={setToast}
+            />
+          )}
+        </div>
       </main>
 
       {/* Toast Feedback */}

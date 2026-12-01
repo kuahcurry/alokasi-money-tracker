@@ -29,6 +29,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoLockMinutes: 5,
   ocrEngine: "offline",
   fxRates: DEFAULT_FX_RATES,
+  defaultAllowanceWalletId: "w_bank",
+  dailyReminderEnabled: false,
+  dailyReminderTime: "20:30",
+  billReminderEnabled: true,
+  autoSyncGist: true,
   updatedAt: Date.now(),
 };
 

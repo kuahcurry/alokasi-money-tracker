@@ -21,7 +21,10 @@ if (fs.existsSync(manifestPath)) {
     "android.permission.CAMERA",
     "android.permission.RECORD_AUDIO",
     "android.permission.USE_BIOMETRIC",
+    "android.permission.USE_FINGERPRINT",
     "android.permission.VIBRATE",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.SCHEDULE_EXACT_ALARM",
   ];
 
   const missingPerms = permissions

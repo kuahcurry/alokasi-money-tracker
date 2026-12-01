@@ -86,13 +86,30 @@ export async function verifyPin(
   return computed === expectedHash;
 }
 
-export async function isPlatformBiometricAvailable(): Promise<boolean> {
+export interface BiometricStatus {
+  available: boolean;
+  reason?: string;
+}
+
+export async function getBiometricStatus(): Promise<BiometricStatus> {
   if (isNativeCapacitor()) {
     try {
-      const res = await NativeBiometric.isAvailable();
-      return Boolean(res.isAvailable);
-    } catch {
-      return false;
+      const res = await NativeBiometric.isAvailable({ useFallback: true });
+      if (res.isAvailable) {
+        return { available: true };
+      }
+      return {
+        available: false,
+        reason: "Enroll a fingerprint or screen lock in Android Settings",
+      };
+    } catch (err) {
+      return {
+        available: false,
+        reason:
+          err instanceof Error
+            ? err.message
+            : "Biometric sensor unavailable on this device",
+      };
     }
   }
 
@@ -102,13 +119,25 @@ export async function isPlatformBiometricAvailable(): Promise<boolean> {
     typeof window.PublicKeyCredential
       .isUserVerifyingPlatformAuthenticatorAvailable !== "function"
   ) {
-    return false;
+    return {
+      available: false,
+      reason: "Platform biometrics not supported in this browser",
+    };
   }
   try {
-    return await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+    const ok =
+      await window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+    return ok
+      ? { available: true }
+      : { available: false, reason: "No platform authenticator configured" };
   } catch {
-    return false;
+    return { available: false, reason: "Biometric check unavailable" };
   }
+}
+
+export async function isPlatformBiometricAvailable(): Promise<boolean> {
+  const status = await getBiometricStatus();
+  return status.available;
 }
 
 export async function registerBiometricCredential(): Promise<string> {
@@ -116,9 +145,9 @@ export async function registerBiometricCredential(): Promise<string> {
     await NativeBiometric.verifyIdentity({
       reason: "Enable biometric unlock for Alokasi",
       title: "Enable Biometric Unlock",
-      subtitle: "Confirm your fingerprint or face",
+      subtitle: "Confirm your fingerprint, face, or screen lock",
       negativeButtonText: "Cancel",
-      useFallback: false,
+      useFallback: true,
       maxAttempts: 3,
     });
     return NATIVE_BIOMETRIC_TOKEN;
@@ -167,9 +196,9 @@ export async function authenticateBiometricCredential(
       await NativeBiometric.verifyIdentity({
         reason: "Unlock Alokasi",
         title: "Unlock Alokasi",
-        subtitle: "Verify with fingerprint or face",
+        subtitle: "Verify with fingerprint, face, or screen lock",
         negativeButtonText: "Use PIN",
-        useFallback: false,
+        useFallback: true,
         maxAttempts: 3,
       });
       return true;

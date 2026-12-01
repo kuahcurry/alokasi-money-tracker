@@ -9,6 +9,7 @@ import { Sheet } from "@/components/ui/Sheet";
 import {
   deleteTemplate,
   deleteWallet,
+  depositAllowanceToWallet,
   exportFullBackupJSON,
   exportTransactionsCSV,
   importFullBackupJSON,
@@ -33,11 +34,13 @@ import {
   pushBackupToGist,
   verifyGitHubToken,
 } from "@/lib/gistSync";
+import { sendTestNotification, syncDailyReminder } from "@/lib/notifications";
 import {
   generateSalt,
+  getBiometricStatus,
   hashPin,
-  isPlatformBiometricAvailable,
   registerBiometricCredential,
+  type BiometricStatus,
 } from "@/lib/security";
 import {
   pullSnapshotFromSupabase,
@@ -87,6 +90,21 @@ export function SettingsView({
   const [allowanceDraft, setAllowanceDraft] = useState(String(settings.monthlyAllowance));
   const [cycleTypeDraft, setCycleTypeDraft] = useState<CycleType>(settings.cycleType);
   const [paydayDraft, setPaydayDraft] = useState(settings.paydayDay);
+  const [allowanceWalletDraft, setAllowanceWalletDraft] = useState(
+    settings.defaultAllowanceWalletId ?? wallets[0]?.id ?? "w_bank"
+  );
+
+  const [remindersSheetOpen, setRemindersSheetOpen] = useState(false);
+  const [dailyReminderDraft, setDailyReminderDraft] = useState(
+    Boolean(settings.dailyReminderEnabled)
+  );
+  const [dailyTimeDraft, setDailyTimeDraft] = useState(
+    settings.dailyReminderTime ?? "20:30"
+  );
+  const [billReminderDraft, setBillReminderDraft] = useState(
+    settings.billReminderEnabled ?? true
+  );
+  const [reminderBusy, setReminderBusy] = useState(false);
 
   const [walletsSheetOpen, setWalletsSheetOpen] = useState(false);
   const [walletName, setWalletName] = useState("");
@@ -105,7 +123,9 @@ export function SettingsView({
   const [securitySheetOpen, setSecuritySheetOpen] = useState(false);
   const [pinDraft, setPinDraft] = useState("");
   const [pinConfirm, setPinConfirm] = useState("");
-  const [biometricSupported, setBiometricSupported] = useState(false);
+  const [biometricStatus, setBiometricStatus] = useState<BiometricStatus>({
+    available: false,
+  });
 
   const [ocrSheetOpen, setOcrSheetOpen] = useState(false);
   const [ocrEngineDraft, setOcrEngineDraft] = useState<"offline" | "gemini">(
@@ -411,8 +431,35 @@ export function SettingsView({
   };
 
   useEffect(() => {
-    isPlatformBiometricAvailable().then(setBiometricSupported);
+    getBiometricStatus().then(setBiometricStatus);
   }, []);
+
+  const handleSaveReminders = async () => {
+    setReminderBusy(true);
+    try {
+      const res = await syncDailyReminder(dailyReminderDraft, dailyTimeDraft);
+      await updateSettings({
+        dailyReminderEnabled: dailyReminderDraft,
+        dailyReminderTime: dailyTimeDraft,
+        billReminderEnabled: billReminderDraft,
+      });
+      setRemindersSheetOpen(false);
+      onNotify(res.message);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Could not schedule reminder");
+    } finally {
+      setReminderBusy(false);
+    }
+  };
+
+  const handleTestReminder = async () => {
+    try {
+      await sendTestNotification();
+      onNotify("Test notification scheduled (fires in ~2s on Android)");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Notification failed");
+    }
+  };
 
   const handleSavePin = async () => {
     const clean = pinDraft.trim();
@@ -492,16 +539,24 @@ export function SettingsView({
     onNotify("Exchange rates updated");
   };
 
-  const handleSaveAllowance = async () => {
+  const handleSaveAllowance = async (creditWallet = false) => {
     const parsed = parseIDRInput(allowanceDraft);
     if (parsed <= 0) return;
     await updateSettings({
       monthlyAllowance: parsed,
       cycleType: cycleTypeDraft,
       paydayDay: paydayDraft,
+      defaultAllowanceWalletId: allowanceWalletDraft,
     });
+    if (creditWallet && allowanceWalletDraft) {
+      await depositAllowanceToWallet(allowanceWalletDraft, parsed);
+    }
     setAllowanceSheetOpen(false);
-    onNotify("Allowance settings updated");
+    onNotify(
+      creditWallet
+        ? "Allowance updated and credited to wallet"
+        : "Allowance settings updated"
+    );
   };
 
   const handleAddWallet = async () => {
@@ -592,6 +647,9 @@ export function SettingsView({
             setAllowanceDraft(String(settings.monthlyAllowance));
             setCycleTypeDraft(settings.cycleType);
             setPaydayDraft(settings.paydayDay);
+            setAllowanceWalletDraft(
+              settings.defaultAllowanceWalletId ?? wallets[0]?.id ?? "w_bank"
+            );
             setAllowanceSheetOpen(true);
           }}
           className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
@@ -643,7 +701,36 @@ export function SettingsView({
 
         <button
           type="button"
-          onClick={() => setSecuritySheetOpen(true)}
+          onClick={() => {
+            setDailyReminderDraft(Boolean(settings.dailyReminderEnabled));
+            setDailyTimeDraft(settings.dailyReminderTime ?? "20:30");
+            setBillReminderDraft(settings.billReminderEnabled ?? true);
+            setRemindersSheetOpen(true);
+          }}
+          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <Icon name="notifications_active" size={20} className="text-warning" />
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                Reminders & Notifications
+              </p>
+              <p className="text-xs text-muted tabular-nums">
+                {settings.dailyReminderEnabled
+                  ? `Daily at ${settings.dailyReminderTime ?? "20:30"}`
+                  : "Daily check-in off"}
+              </p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="text-muted" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            void getBiometricStatus().then(setBiometricStatus);
+            setSecuritySheetOpen(true);
+          }}
           className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
         >
           <div className="flex items-center gap-3">
@@ -918,9 +1005,98 @@ export function SettingsView({
             </div>
           )}
 
-          <Button variant="primary" className="w-full" onClick={handleSaveAllowance}>
-            <span>Save Changes</span>
-          </Button>
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold uppercase text-muted">
+              Default Allowance Bank / Wallet
+            </label>
+            <select
+              value={allowanceWalletDraft}
+              onChange={(e) => setAllowanceWalletDraft(e.target.value)}
+              className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm text-foreground outline-none focus:border-primary"
+            >
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="tonal" onClick={() => handleSaveAllowance(false)}>
+              <span>Save Only</span>
+            </Button>
+            <Button variant="primary" onClick={() => handleSaveAllowance(true)}>
+              <span>Save & Credit</span>
+            </Button>
+          </div>
+        </div>
+      </Sheet>
+
+      {/* Reminders & Notifications Sheet */}
+      <Sheet
+        open={remindersSheetOpen}
+        onOpenChange={setRemindersSheetOpen}
+        title="Reminders & Notifications"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">Daily Check-In</p>
+              <p className="text-xs text-muted">Remind me to log expenses every day</p>
+            </div>
+            <Switch.Root
+              checked={dailyReminderDraft}
+              onCheckedChange={setDailyReminderDraft}
+              className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            >
+              <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+            </Switch.Root>
+          </div>
+
+          {dailyReminderDraft && (
+            <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5">
+              <span className="text-sm font-medium text-foreground">Reminder Time</span>
+              <input
+                type="time"
+                value={dailyTimeDraft}
+                onChange={(e) => setDailyTimeDraft(e.target.value)}
+                className="rounded-xl border border-border bg-surface px-2.5 py-1 text-sm font-semibold text-foreground tabular-nums outline-none"
+              />
+            </div>
+          )}
+
+          <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                Due Recurring Bill Alerts
+              </p>
+              <p className="text-xs text-muted">
+                Show due bill banner on Home dashboard
+              </p>
+            </div>
+            <Switch.Root
+              checked={billReminderDraft}
+              onCheckedChange={setBillReminderDraft}
+              className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            >
+              <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+            </Switch.Root>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <Button variant="tonal" onClick={handleTestReminder}>
+              <Icon name="notifications" size={16} />
+              <span>Test Alert</span>
+            </Button>
+            <Button
+              variant="primary"
+              disabled={reminderBusy}
+              onClick={handleSaveReminders}
+            >
+              <span>{reminderBusy ? "Saving..." : "Save Schedule"}</span>
+            </Button>
+          </div>
         </div>
       </Sheet>
 
@@ -1139,21 +1315,26 @@ export function SettingsView({
             </div>
           </div>
 
-          {biometricSupported && (
-            <div className="flex items-center justify-between border-t border-border pt-3">
-              <div>
-                <p className="text-sm font-medium text-foreground">Biometric Unlock</p>
-                <p className="text-xs text-muted">Use device fingerprint or FaceID</p>
-              </div>
-              <Switch.Root
-                checked={Boolean(settings.biometricCredentialId)}
-                onCheckedChange={handleToggleBiometric}
-                className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
-              >
-                <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
-              </Switch.Root>
+          <div className="flex items-center justify-between gap-3 border-t border-border pt-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">Biometric Unlock</p>
+              <p className="text-xs text-muted">
+                {!settings.pinHash
+                  ? "Set a 4 or 6 digit PIN above first"
+                  : biometricStatus.available
+                    ? "Use device fingerprint, face, or screen lock"
+                    : biometricStatus.reason ?? "Biometric sensor unavailable"}
+              </p>
             </div>
-          )}
+            <Switch.Root
+              checked={Boolean(settings.biometricCredentialId)}
+              disabled={!settings.pinHash || !biometricStatus.available}
+              onCheckedChange={handleToggleBiometric}
+              className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest disabled:opacity-40 data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            >
+              <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+            </Switch.Root>
+          </div>
 
           <div className="space-y-2 border-t border-border pt-3">
             <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
@@ -1235,8 +1416,8 @@ export function SettingsView({
               placeholder="AIza..."
               className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
             />
-            <p className="text-[11px] text-muted">
-              Stored locally in your browser IndexedDB only.
+            <p className="text-[11px] text-muted text-pretty">
+              Calls Google&apos;s official API (generativelanguage.googleapis.com) directly using your own Google AI Studio key—never routed through third-party proxies. Stored locally on your device only.
             </p>
           </div>
 
