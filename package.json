@@ -10,13 +10,16 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "cap:add:android": "npx cap add android",
-    "cap:sync": "npm run build && npx cap sync android",
+    "cap:configure:android": "node scripts/configure-android.mjs",
+    "cap:sync": "npm run build && npx cap sync android && node scripts/configure-android.mjs",
     "cap:open:android": "npx cap open android"
   },
   "dependencies": {
+    "@capacitor-community/speech-recognition": "^7.0.0",
     "@capacitor/core": "^7.0.1",
     "@capacitor/haptics": "^7.0.0",
     "@capacitor/status-bar": "^7.0.0",
+    "@capgo/capacitor-native-biometric": "^7.0.0",
     "@radix-ui/react-dialog": "^1.1.6",
     "@radix-ui/react-slider": "^1.2.3",
     "@radix-ui/react-switch": "^1.1.3",

@@ -45,8 +45,20 @@ npm run dev
 - Make sure **Settings -> Pages -> Source** is set to **GitHub Actions** in your repository.
 
 ### 3. Android `.apk` via GitHub Actions (No Android Studio Needed)
-- Every push to `main` (or tag `v*`) triggers [android-apk.yml](.github/workflows/android-apk.yml), which builds `Alokasi-debug.apk` via Capacitor + Gradle.
-- Download it from the GitHub **Actions** workflow artifact (or from **Releases** when you push a `v*` tag).
+- Every push to `main` (or tag `v*`) triggers [android-apk.yml](.github/workflows/android-apk.yml), which builds your Android `.apk` with native Biometrics, Speech Recognition, Haptics, Status Bar, and an **in-app Update Checker**, and publishes it to **GitHub Releases**.
+- **One-Time Permanent Signing Key (Allows seamless APK updates without uninstalling):**
+  1. Generate a keystore once on Windows (comes with Java / Android Studio, or run in GitHub Codespaces):
+     ```powershell
+     keytool -genkey -v -keystore alokasi-release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias alokasi
+     [Convert]::ToBase64String([IO.File]::ReadAllBytes("alokasi-release.jks")) | Set-Clipboard
+     ```
+  2. In your GitHub repo **Settings -> Secrets and variables -> Actions**, add these 4 secrets:
+     - `ANDROID_KEYSTORE_BASE64`: paste clipboard Base64 string
+     - `ANDROID_KEYSTORE_PASSWORD`: your keystore password
+     - `ANDROID_KEY_ALIAS`: `alokasi`
+     - `ANDROID_KEY_PASSWORD`: your key password
+  3. Delete `alokasi-release.jks` from your workspace (`Do NOT commit it to git!`).
+  4. Now every GitHub Actions build produces a consistently signed `Alokasi-vX.Y.Z.apk` that updates cleanly in place over your existing install—keeping all local data intact!
 
 ### 4. Local Capacitor Android Build (Optional)
 ```bash

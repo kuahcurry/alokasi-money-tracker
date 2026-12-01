@@ -122,7 +122,7 @@ describe("Private GitHub Gist sync", () => {
 
   it("pulls inline content and follows raw_url when truncated", async () => {
     const truncatedFetch: typeof fetch = async (url) => {
-      if (String(url).includes("raw.githubusercontent")) {
+      if (String(url).includes("gist.githubusercontent.com")) {
         return new Response('{"app":"alokasi","version":2}', { status: 200 });
       }
       return new Response(

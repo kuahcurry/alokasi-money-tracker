@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import * as Switch from "@radix-ui/react-switch";
 import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
@@ -46,8 +47,10 @@ import {
   signUpSupabase,
   SUPABASE_SCHEMA_SQL,
 } from "@/lib/supabaseSync";
+import { checkForApkUpdate, type ApkUpdateInfo } from "@/lib/updater";
 import { WALLET_ICONS } from "@/lib/tokens";
 import { cn } from "@/lib/utils";
+import { APP_VERSION, DEFAULT_UPDATE_REPO } from "@/lib/version";
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -128,6 +131,26 @@ export function SettingsView({
   const [sbEmailDraft, setSbEmailDraft] = useState(settings.supabaseEmail ?? "");
   const [sbPasswordDraft, setSbPasswordDraft] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
+
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState<ApkUpdateInfo | null>(null);
+
+  const handleCheckUpdate = async () => {
+    setCheckingUpdate(true);
+    try {
+      const info = await checkForApkUpdate(DEFAULT_UPDATE_REPO, APP_VERSION);
+      setUpdateInfo(info);
+      onNotify(
+        info.hasUpdate
+          ? `New version v${info.latestVersion} available`
+          : `Alokasi v${APP_VERSION} is up to date`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Could not check updates");
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const openSyncSheet = () => {
     setSyncProviderTab(
@@ -792,6 +815,41 @@ export function SettingsView({
           <Icon name="restart_alt" size={16} />
           <span>Reset All Local Data</span>
         </Button>
+      </Card>
+
+      {/* App Version & Updates */}
+      <Card className="space-y-3 p-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-sm font-semibold text-foreground">
+              Alokasi v{APP_VERSION}
+            </p>
+            <p className="text-xs text-muted">
+              {Capacitor.isNativePlatform() ? "Android Native APK" : "Web / PWA"}
+            </p>
+          </div>
+          <Button
+            variant="tonal"
+            size="sm"
+            disabled={checkingUpdate}
+            onClick={handleCheckUpdate}
+          >
+            <Icon name="system_update" size={16} />
+            <span>{checkingUpdate ? "Checking..." : "Check Updates"}</span>
+          </Button>
+        </div>
+
+        {updateInfo?.hasUpdate && updateInfo.apkUrl && (
+          <a
+            href={updateInfo.apkUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-xs font-semibold text-on-primary"
+          >
+            <Icon name="download" size={16} />
+            <span>Download Latest APK (v{updateInfo.latestVersion})</span>
+          </a>
+        )}
       </Card>
 
       {/* Upcoming Modules */}

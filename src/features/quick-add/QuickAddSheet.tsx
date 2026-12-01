@@ -22,6 +22,7 @@ import { triggerHaptic } from "@/lib/haptics";
 import { compressReceiptImage } from "@/lib/image";
 import { parseNaturalExpense } from "@/lib/nlp";
 import { scanReceipt } from "@/lib/ocr";
+import { captureVoiceTranscript, isVoiceInputAvailable } from "@/lib/speech";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
 import { cn, getTodayISO } from "@/lib/utils";
 
@@ -40,40 +41,6 @@ interface QuickAddSheetProps {
   summary: CycleSummary;
   masked: boolean;
   onSaved: (msg: string) => void;
-}
-
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  0: SpeechRecognitionAlternativeLike;
-}
-
-interface SpeechRecognitionEventLike {
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
-
-function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
-  if (typeof window === "undefined") return null;
-  const w = window as unknown as {
-    SpeechRecognition?: SpeechRecognitionCtor;
-    webkitSpeechRecognition?: SpeechRecognitionCtor;
-  };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
 const PRESET_TAGS = ["food", "coffee", "work", "hangout", "bills"];
@@ -142,8 +109,12 @@ export function QuickAddSheet({
   const [toBucketId, setToBucketId] = useState(activeBuckets[1]?.id ?? activeBuckets[0]?.id ?? "");
   const [toWalletId, setToWalletId] = useState(wallets[1]?.id ?? wallets[0]?.id ?? "");
   const [saving, setSaving] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(false);
 
-  const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
+  useEffect(() => {
+    isVoiceInputAvailable().then(setSpeechSupported);
+  }, []);
+
   const fxRates = useMemo(
     () => ({ ...DEFAULT_FX_RATES, ...(settings.fxRates ?? {}) }),
     [settings.fxRates]
@@ -314,26 +285,20 @@ export function QuickAddSheet({
     setOcrStatus("Parsed smart input");
   };
 
-  const handleVoiceCapture = () => {
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor || listening) return;
-
-    const recognition = new Ctor();
-    recognition.lang = "id-ID";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
+  const handleVoiceCapture = async () => {
+    if (!speechSupported || listening) return;
     setListening(true);
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript ?? "";
+    try {
+      const transcript = await captureVoiceTranscript("id-ID");
       if (transcript) {
         setNlpInput(transcript);
         applyNaturalText(transcript);
       }
-    };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
-    recognition.start();
+    } catch (err) {
+      setOcrStatus(err instanceof Error ? err.message : "Voice input failed");
+    } finally {
+      setListening(false);
+    }
   };
 
   const handleReceiptSelected = async (file: File) => {

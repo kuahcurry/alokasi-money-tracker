@@ -1,3 +1,16 @@
+import { Capacitor } from "@capacitor/core";
+import { NativeBiometric } from "@capgo/capacitor-native-biometric";
+
+export const NATIVE_BIOMETRIC_TOKEN = "capacitor-native-biometric";
+
+function isNativeCapacitor(): boolean {
+  try {
+    return typeof window !== "undefined" && Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
+
 function toHex(bytes: Uint8Array): string {
   return Array.from(bytes)
     .map((b) => b.toString(16).padStart(2, "0"))
@@ -74,6 +87,15 @@ export async function verifyPin(
 }
 
 export async function isPlatformBiometricAvailable(): Promise<boolean> {
+  if (isNativeCapacitor()) {
+    try {
+      const res = await NativeBiometric.isAvailable();
+      return Boolean(res.isAvailable);
+    } catch {
+      return false;
+    }
+  }
+
   if (
     typeof window === "undefined" ||
     typeof window.PublicKeyCredential === "undefined" ||
@@ -90,6 +112,18 @@ export async function isPlatformBiometricAvailable(): Promise<boolean> {
 }
 
 export async function registerBiometricCredential(): Promise<string> {
+  if (isNativeCapacitor()) {
+    await NativeBiometric.verifyIdentity({
+      reason: "Enable biometric unlock for Alokasi",
+      title: "Enable Biometric Unlock",
+      subtitle: "Confirm your fingerprint or face",
+      negativeButtonText: "Cancel",
+      useFallback: false,
+      maxAttempts: 3,
+    });
+    return NATIVE_BIOMETRIC_TOKEN;
+  }
+
   if (typeof navigator === "undefined" || !navigator.credentials) {
     throw new Error("Biometric credentials are not supported in this browser");
   }
@@ -128,6 +162,22 @@ export async function registerBiometricCredential(): Promise<string> {
 export async function authenticateBiometricCredential(
   credentialId: string
 ): Promise<boolean> {
+  if (isNativeCapacitor() || credentialId === NATIVE_BIOMETRIC_TOKEN) {
+    try {
+      await NativeBiometric.verifyIdentity({
+        reason: "Unlock Alokasi",
+        title: "Unlock Alokasi",
+        subtitle: "Verify with fingerprint or face",
+        negativeButtonText: "Use PIN",
+        useFallback: false,
+        maxAttempts: 3,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   if (typeof navigator === "undefined" || !navigator.credentials || !credentialId) {
     return false;
   }
