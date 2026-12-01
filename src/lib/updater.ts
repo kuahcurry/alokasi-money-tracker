@@ -1,4 +1,104 @@
+import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
 import { APP_VERSION } from "./version";
+
+export interface NativeBuildInfo {
+  isDebugBuild: boolean;
+  canInstallPackages: boolean;
+}
+
+export interface ApkDownloadProgress {
+  progress: number;
+  downloadedBytes: number;
+  totalBytes: number;
+}
+
+export type ApkInstallStatus =
+  | "installer_opened"
+  | "permission_required"
+  | "fallback_browser";
+
+interface AppUpdaterPlugin {
+  getBuildInfo(): Promise<NativeBuildInfo>;
+  openInstallPermissionSettings(): Promise<{ opened: boolean }>;
+  downloadAndInstall(options: { url: string }): Promise<{
+    status: "installer_opened" | "permission_required";
+  }>;
+  addListener(
+    eventName: "downloadProgress",
+    listenerFunc: (progress: ApkDownloadProgress) => void
+  ): Promise<PluginListenerHandle>;
+}
+
+const AppUpdater = registerPlugin<AppUpdaterPlugin>("AppUpdater");
+
+export function isAllowedUpdateUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      host === "github.com" ||
+      host.endsWith(".github.com") ||
+      host.endsWith(".githubusercontent.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function getNativeBuildInfo(): Promise<NativeBuildInfo | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  try {
+    return await AppUpdater.getBuildInfo();
+  } catch {
+    return null;
+  }
+}
+
+export async function openAndroidInstallSettings(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  try {
+    await AppUpdater.openInstallPermissionSettings();
+  } catch {
+    // Older APKs without AppUpdater plugin ignore gracefully
+  }
+}
+
+export async function downloadAndInstallApk(
+  apkUrl: string,
+  onProgress?: (progress: ApkDownloadProgress) => void
+): Promise<ApkInstallStatus> {
+  if (!isAllowedUpdateUrl(apkUrl)) {
+    throw new Error("Blocked update download URL (must be HTTPS on GitHub)");
+  }
+
+  if (!Capacitor.isNativePlatform()) {
+    window.open(apkUrl, "_blank", "noopener,noreferrer");
+    return "fallback_browser";
+  }
+
+  let listener: PluginListenerHandle | null = null;
+  try {
+    if (onProgress) {
+      listener = await AppUpdater.addListener("downloadProgress", onProgress);
+    }
+    const res = await AppUpdater.downloadAndInstall({ url: apkUrl });
+    return res.status;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message.toLowerCase() : "";
+    if (
+      msg.includes("not implemented") ||
+      msg.includes("unimplemented") ||
+      msg.includes("does not exist")
+    ) {
+      window.open(apkUrl, "_blank", "noopener,noreferrer");
+      return "fallback_browser";
+    }
+    throw err;
+  } finally {
+    await listener?.remove();
+  }
+}
 
 export interface ApkUpdateInfo {
   hasUpdate: boolean;

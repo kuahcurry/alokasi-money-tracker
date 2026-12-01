@@ -53,7 +53,14 @@ import {
   signUpSupabase,
   SUPABASE_SCHEMA_SQL,
 } from "@/lib/supabaseSync";
-import { checkForApkUpdate, type ApkUpdateInfo } from "@/lib/updater";
+import {
+  checkForApkUpdate,
+  downloadAndInstallApk,
+  getNativeBuildInfo,
+  type ApkDownloadProgress,
+  type ApkUpdateInfo,
+  type NativeBuildInfo,
+} from "@/lib/updater";
 import { WALLET_ICONS } from "@/lib/tokens";
 import { cn } from "@/lib/utils";
 import { APP_VERSION, DEFAULT_UPDATE_REPO } from "@/lib/version";
@@ -64,8 +71,14 @@ interface SettingsViewProps {
   wallets: Wallet[];
   templates: QuickTemplate[];
   merchantRules: MerchantRule[];
+  initialUpdateInfo?: ApkUpdateInfo | null;
   onBack?: () => void;
   onNotify: (msg: string) => void;
+}
+
+function formatMegabytes(bytes: number): string {
+  if (bytes <= 0) return "0 MB";
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function triggerFileDownload(filename: string, content: string, mime: string) {
@@ -86,6 +99,7 @@ export function SettingsView({
   wallets,
   templates,
   merchantRules,
+  initialUpdateInfo,
   onBack,
   onNotify,
 }: SettingsViewProps) {
@@ -163,7 +177,27 @@ export function SettingsView({
   const [syncBusy, setSyncBusy] = useState(false);
 
   const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [updateInfo, setUpdateInfo] = useState<ApkUpdateInfo | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<ApkUpdateInfo | null>(
+    initialUpdateInfo ?? null
+  );
+  const [nativeBuildInfo, setNativeBuildInfo] = useState<NativeBuildInfo | null>(null);
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [downloadProgress, setDownloadProgress] = useState<ApkDownloadProgress | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (initialUpdateInfo) {
+      setUpdateInfo(initialUpdateInfo);
+    }
+  }, [initialUpdateInfo]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    getNativeBuildInfo()
+      .then((info) => setNativeBuildInfo(info))
+      .catch(() => {});
+  }, []);
 
   const handleCheckUpdate = async () => {
     setCheckingUpdate(true);
@@ -179,6 +213,33 @@ export function SettingsView({
       onNotify(err instanceof Error ? err.message : "Could not check updates");
     } finally {
       setCheckingUpdate(false);
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (!updateInfo?.apkUrl || downloadingUpdate) return;
+    setDownloadingUpdate(true);
+    setDownloadProgress({ progress: 0, downloadedBytes: 0, totalBytes: 0 });
+    try {
+      const status = await downloadAndInstallApk(updateInfo.apkUrl, (p) => {
+        setDownloadProgress(p);
+      });
+      if (status === "installer_opened") {
+        onNotify("Update downloaded — confirm Install on screen");
+      } else if (status === "permission_required") {
+        onNotify("Allow Install Unknown Apps for Alokasi, then tap Update again");
+      } else {
+        onNotify("Opening APK download in browser");
+      }
+      if (Capacitor.isNativePlatform()) {
+        getNativeBuildInfo()
+          .then((info) => setNativeBuildInfo(info))
+          .catch(() => {});
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Failed to download APK");
+    } finally {
+      setDownloadingUpdate(false);
     }
   };
 
@@ -945,13 +1006,19 @@ export function SettingsView({
               Alokasi v{APP_VERSION}
             </p>
             <p className="text-xs text-muted">
-              {Capacitor.isNativePlatform() ? "Android Native APK" : "Web / PWA"}
+              {Capacitor.isNativePlatform()
+                ? nativeBuildInfo?.isDebugBuild
+                  ? "Android Debug APK (Dev Key)"
+                  : nativeBuildInfo
+                    ? "Android Release APK · Seamless updates"
+                    : "Android Native APK"
+                : "Web / PWA"}
             </p>
           </div>
           <Button
             variant="tonal"
             size="sm"
-            disabled={checkingUpdate}
+            disabled={checkingUpdate || downloadingUpdate}
             onClick={handleCheckUpdate}
           >
             <Icon name="system_update" size={16} />
@@ -959,16 +1026,70 @@ export function SettingsView({
           </Button>
         </div>
 
+        {Capacitor.isNativePlatform() && nativeBuildInfo?.isDebugBuild && (
+          <div className="rounded-2xl border border-warning/35 bg-warning/10 p-3 text-xs text-muted">
+            <p className="flex items-center gap-1.5 font-semibold text-warning">
+              <Icon name="key" size={15} />
+              <span>Debug Build Signature Active</span>
+            </p>
+            <p className="mt-1">
+              GitHub Actions signs debug APKs with a temporary key on each build, causing Android&apos;s &quot;App not installed&quot; error on update. Add your 4 <code className="text-foreground">ANDROID_KEYSTORE_*</code> GitHub Secrets, push your data to GitHub Gist, uninstall this debug APK once, and install the signed Release APK so all future updates install cleanly in-place.
+            </p>
+          </div>
+        )}
+
         {updateInfo?.hasUpdate && updateInfo.apkUrl && (
-          <a
-            href={updateInfo.apkUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-full bg-primary text-xs font-semibold text-on-primary"
-          >
-            <Icon name="download" size={16} />
-            <span>Download Latest APK (v{updateInfo.latestVersion})</span>
-          </a>
+          <div className="space-y-2">
+            <Button
+              variant="primary"
+              className="w-full"
+              disabled={downloadingUpdate}
+              onClick={handleInstallUpdate}
+            >
+              <Icon name="download" size={16} />
+              <span>
+                {downloadingUpdate
+                  ? downloadProgress && downloadProgress.progress >= 0
+                    ? `Downloading v${updateInfo.latestVersion} (${downloadProgress.progress}%)`
+                    : `Downloading v${updateInfo.latestVersion}...`
+                  : Capacitor.isNativePlatform()
+                    ? `Download & Install In-App (v${updateInfo.latestVersion})`
+                    : `Download APK (v${updateInfo.latestVersion})`}
+              </span>
+            </Button>
+
+            {downloadingUpdate && downloadProgress && (
+              <div className="space-y-1">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-high">
+                  <div
+                    className="h-full rounded-full bg-primary transition-all duration-150"
+                    style={{
+                      width: `${
+                        downloadProgress.progress >= 0
+                          ? Math.max(4, Math.min(100, downloadProgress.progress))
+                          : 35
+                      }%`,
+                    }}
+                  />
+                </div>
+                {downloadProgress.totalBytes > 0 && (
+                  <p className="text-right text-[11px] text-muted tabular-nums">
+                    {formatMegabytes(downloadProgress.downloadedBytes)} /{" "}
+                    {formatMegabytes(downloadProgress.totalBytes)}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <a
+              href={updateInfo.releaseUrl || updateInfo.apkUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="block text-center text-[11px] font-medium text-muted underline-offset-2 hover:text-foreground hover:underline"
+            >
+              Or open release page in browser
+            </a>
+          </div>
         )}
 
         {Capacitor.isNativePlatform() && (

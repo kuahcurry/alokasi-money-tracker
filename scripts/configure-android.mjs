@@ -25,6 +25,7 @@ if (fs.existsSync(manifestPath)) {
     "android.permission.VIBRATE",
     "android.permission.POST_NOTIFICATIONS",
     "android.permission.SCHEDULE_EXACT_ALARM",
+    "android.permission.REQUEST_INSTALL_PACKAGES",
   ];
 
   const missingPerms = permissions
@@ -89,6 +90,21 @@ if (fs.existsSync(manifestPath)) {
       "        </receiver>",
     ].join("\n");
     manifest = manifest.replace("</application>", `${widgetReceiver}\n    </application>`);
+  }
+
+  if (!manifest.includes("UpdateFileProvider")) {
+    const providerBlock = [
+      "        <provider",
+      '            android:name=".UpdateFileProvider"',
+      '            android:authorities="${applicationId}.updateprovider"',
+      '            android:exported="false"',
+      '            android:grantUriPermissions="true">',
+      "            <meta-data",
+      '                android:name="android.support.FILE_PROVIDER_PATHS"',
+      '                android:resource="@xml/update_file_paths" />',
+      "        </provider>",
+    ].join("\n");
+    manifest = manifest.replace("</application>", `${providerBlock}\n    </application>`);
   }
 
   fs.writeFileSync(manifestPath, manifest, "utf8");
@@ -199,6 +215,244 @@ function writeQuickAddWidgetResources(mainDir) {
             android:targetPackage="app.alokasi.tracker" />
     </shortcut>
 </shortcuts>
+`,
+    "res/xml/update_file_paths.xml": `<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="apk_updates" path="updates/" />
+</paths>
+`,
+    "java/app/alokasi/tracker/UpdateFileProvider.java": `package app.alokasi.tracker;
+
+import androidx.core.content.FileProvider;
+
+public class UpdateFileProvider extends FileProvider {
+}
+`,
+    "java/app/alokasi/tracker/MainActivity.java": `package app.alokasi.tracker;
+
+import android.os.Bundle;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(AppUpdaterPlugin.class);
+        super.onCreate(savedInstanceState);
+    }
+}
+`,
+    "java/app/alokasi/tracker/AppUpdaterPlugin.java": `package app.alokasi.tracker;
+
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import androidx.core.content.FileProvider;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URI;
+import java.net.URL;
+
+@CapacitorPlugin(name = "AppUpdater")
+public class AppUpdaterPlugin extends Plugin {
+    private static boolean isAllowedHost(String host) {
+        if (host == null) return false;
+        String lower = host.toLowerCase();
+        return lower.equals("github.com")
+            || lower.endsWith(".github.com")
+            || lower.endsWith(".githubusercontent.com");
+    }
+
+    @PluginMethod
+    public void getBuildInfo(PluginCall call) {
+        boolean isDebugBuild = (getContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        boolean canInstallPackages = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+            || getContext().getPackageManager().canRequestPackageInstalls();
+
+        JSObject ret = new JSObject();
+        ret.put("isDebugBuild", isDebugBuild);
+        ret.put("canInstallPackages", canInstallPackages);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void openInstallPermissionSettings(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent intent = new Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(intent);
+        }
+        JSObject ret = new JSObject();
+        ret.put("opened", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void downloadAndInstall(PluginCall call) {
+        String rawUrl = call.getString("url");
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            call.reject("Missing APK download URL");
+            return;
+        }
+
+        URI initialUri;
+        try {
+            initialUri = URI.create(rawUrl.trim());
+        } catch (Exception e) {
+            call.reject("Invalid APK URL");
+            return;
+        }
+
+        if (!"https".equalsIgnoreCase(initialUri.getScheme()) || !isAllowedHost(initialUri.getHost())) {
+            call.reject("APK download URL must be HTTPS on GitHub");
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            && !getContext().getPackageManager().canRequestPackageInstalls()) {
+            Intent permIntent = new Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:" + getContext().getPackageName())
+            );
+            permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(permIntent);
+
+            JSObject ret = new JSObject();
+            ret.put("status", "permission_required");
+            call.resolve(ret);
+            return;
+        }
+
+        new Thread(() -> {
+            HttpURLConnection conn = null;
+            InputStream in = null;
+            FileOutputStream out = null;
+            try {
+                File updatesDir = new File(getContext().getCacheDir(), "updates");
+                if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                    throw new IllegalStateException("Could not create updates cache directory");
+                }
+                File apkFile = new File(updatesDir, "alokasi-update.apk");
+                if (apkFile.exists()) {
+                    apkFile.delete();
+                }
+
+                String currentUrl = initialUri.toString();
+                int hops = 0;
+                while (hops < 8) {
+                    URI stepUri = URI.create(currentUrl);
+                    if (!"https".equalsIgnoreCase(stepUri.getScheme()) || !isAllowedHost(stepUri.getHost())) {
+                        throw new SecurityException("Blocked redirect to untrusted host");
+                    }
+                    URL url = stepUri.toURL();
+                    conn = (HttpURLConnection) url.openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(15000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", "Alokasi-Android-Updater");
+
+                    int code = conn.getResponseCode();
+                    if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307
+                        || code == 308) {
+                        String location = conn.getHeaderField("Location");
+                        conn.disconnect();
+                        conn = null;
+                        if (location == null || location.isEmpty()) {
+                            throw new IllegalStateException("Redirect without Location header");
+                        }
+                        currentUrl = stepUri.resolve(location).toString();
+                        hops++;
+                        continue;
+                    }
+                    if (code < 200 || code >= 300) {
+                        throw new IllegalStateException("Download failed with HTTP " + code);
+                    }
+                    break;
+                }
+
+                if (conn == null) {
+                    throw new IllegalStateException("Too many redirects while downloading APK");
+                }
+
+                long totalBytes = conn.getContentLengthLong();
+                in = new BufferedInputStream(conn.getInputStream());
+                out = new FileOutputStream(apkFile);
+                byte[] buffer = new byte[16384];
+                long downloaded = 0;
+                long lastEmit = 0;
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                    downloaded += read;
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmit >= 120) {
+                        lastEmit = now;
+                        emitProgress(downloaded, totalBytes);
+                    }
+                }
+                out.flush();
+                out.close();
+                out = null;
+                in.close();
+                in = null;
+                conn.disconnect();
+                conn = null;
+
+                if (!apkFile.exists() || apkFile.length() == 0) {
+                    throw new IllegalStateException("Downloaded APK file is empty");
+                }
+
+                emitProgress(downloaded, totalBytes > 0 ? totalBytes : downloaded);
+
+                Uri contentUri = FileProvider.getUriForFile(
+                    getContext(),
+                    getContext().getPackageName() + ".updateprovider",
+                    apkFile
+                );
+                Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                installIntent.setDataAndType(contentUri, "application/vnd.android.package-archive");
+                installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                getContext().startActivity(installIntent);
+
+                JSObject ret = new JSObject();
+                ret.put("status", "installer_opened");
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject(e.getMessage() != null ? e.getMessage() : "APK download failed");
+            } finally {
+                try { if (out != null) out.close(); } catch (Exception ignored) {}
+                try { if (in != null) in.close(); } catch (Exception ignored) {}
+                if (conn != null) conn.disconnect();
+            }
+        }).start();
+    }
+
+    private void emitProgress(long downloadedBytes, long totalBytes) {
+        int pct = totalBytes > 0
+            ? (int) Math.min(100, Math.round((downloadedBytes * 100.0) / totalBytes))
+            : -1;
+        JSObject payload = new JSObject();
+        payload.put("progress", pct);
+        payload.put("downloadedBytes", downloadedBytes);
+        payload.put("totalBytes", totalBytes);
+        notifyListeners("downloadProgress", payload);
+    }
+}
 `,
     "java/app/alokasi/tracker/QuickAddWidgetProvider.java": `package app.alokasi.tracker;
 

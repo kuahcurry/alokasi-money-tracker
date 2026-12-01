@@ -14,7 +14,9 @@ import { QuickAddSheet } from "@/features/quick-add/QuickAddSheet";
 import { SettingsView } from "@/features/settings/SettingsView";
 import { useAlokasiData } from "@/hooks/useAlokasiData";
 import { runGistAutoSyncNow } from "@/lib/autoSync";
+import { checkForApkUpdate, type ApkUpdateInfo } from "@/lib/updater";
 import { cn } from "@/lib/utils";
+import { APP_VERSION, DEFAULT_UPDATE_REPO } from "@/lib/version";
 
 type NavTab = "home" | "buckets" | "activity" | "insights" | "plan" | "settings";
 type PrimaryNavTab = "home" | "buckets" | "activity" | "insights" | "plan";
@@ -65,6 +67,8 @@ export default function App() {
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [locked, setLocked] = useState(false);
+  const [availableUpdate, setAvailableUpdate] = useState<ApkUpdateInfo | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const initialLockCheckedRef = useRef(false);
   const hiddenAtRef = useRef<number | null>(null);
   const historyStackRef = useRef<NavTab[]>(["home"]);
@@ -88,6 +92,17 @@ export default function App() {
   useEffect(() => {
     if (!ready) return;
     void runGistAutoSyncNow();
+  }, [ready]);
+
+  useEffect(() => {
+    if (!ready || !Capacitor.isNativePlatform()) return;
+    checkForApkUpdate(DEFAULT_UPDATE_REPO, APP_VERSION)
+      .then((info) => {
+        if (info.hasUpdate && info.apkUrl) {
+          setAvailableUpdate(info);
+        }
+      })
+      .catch(() => {});
   }, [ready]);
 
   useEffect(() => {
@@ -291,6 +306,36 @@ export default function App() {
   return (
     <div className="relative mx-auto min-h-dvh w-full max-w-md bg-canvas text-foreground">
       <main className="safe-top-pad px-4 pb-28">
+        {availableUpdate?.hasUpdate &&
+          !updateBannerDismissed &&
+          activeTab !== "settings" && (
+            <div className="mb-3 flex items-center justify-between gap-2 rounded-2xl border border-primary/35 bg-primary/10 px-3.5 py-2.5 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <Icon name="system_update" size={16} className="shrink-0 text-primary" />
+                <span className="truncate font-medium text-foreground">
+                  Alokasi v{availableUpdate.latestVersion} available
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => navigateTab("settings")}
+                  className="rounded-full bg-primary px-3 py-1 text-[11px] font-semibold text-on-primary cursor-pointer"
+                >
+                  Update
+                </button>
+                <button
+                  type="button"
+                  aria-label="Dismiss update banner"
+                  onClick={() => setUpdateBannerDismissed(true)}
+                  className="flex size-6 items-center justify-center rounded-full text-muted hover:text-foreground cursor-pointer"
+                >
+                  <Icon name="close" size={15} />
+                </button>
+              </div>
+            </div>
+          )}
+
         <div key={activeTab} className="animate-tab-in">
           {activeTab === "home" && (
             <DashboardView
@@ -368,6 +413,7 @@ export default function App() {
               wallets={wallets}
               templates={templates}
               merchantRules={merchantRules}
+              initialUpdateInfo={availableUpdate}
               onBack={() => {
                 if (historyStackRef.current.length > 1) {
                   historyStackRef.current = historyStackRef.current.slice(0, -1);

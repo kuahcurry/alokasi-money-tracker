@@ -45,7 +45,7 @@ npm run dev
 - Make sure **Settings -> Pages -> Source** is set to **GitHub Actions** in your repository.
 
 ### 3. Android `.apk` via GitHub Actions (No Android Studio Needed)
-- Every push to `main` (or tag `v*`) triggers [android-apk.yml](.github/workflows/android-apk.yml), which builds your Android `.apk` with native Biometrics, Speech Recognition, Haptics, Status Bar, and an **in-app Update Checker**, and publishes it to **GitHub Releases**.
+- Every push to `main` (or tag `v*`) triggers [android-apk.yml](.github/workflows/android-apk.yml), which builds your Android `.apk` with native Biometrics, Speech Recognition, Haptics, Status Bar, Home-Screen `+ Rp` Widget, and a **1-tap in-app APK Updater** (downloads with live progress and launches the Android installer directly inside Alokasi) from **GitHub Releases**.
 - **One-Time Permanent Signing Key (Allows seamless APK updates without uninstalling):**
   1. Generate a keystore once on Windows (comes with Java / Android Studio, or run in GitHub Codespaces):
      ```powershell

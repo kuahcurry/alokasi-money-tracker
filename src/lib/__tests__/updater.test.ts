@@ -1,5 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { checkForApkUpdate, compareSemver } from "../updater";
+import { checkForApkUpdate, compareSemver, isAllowedUpdateUrl } from "../updater";
+
+describe("isAllowedUpdateUrl", () => {
+  it("allows HTTPS GitHub release and CDN asset URLs", () => {
+    expect(
+      isAllowedUpdateUrl(
+        "https://github.com/kuahcurry/alokasi-money-tracker/releases/download/v1.0.12/Alokasi-v1.0.12.apk"
+      )
+    ).toBe(true);
+    expect(
+      isAllowedUpdateUrl(
+        "https://objects.githubusercontent.com/github-production-release-asset-2e65be/example.apk"
+      )
+    ).toBe(true);
+  });
+
+  it("blocks insecure HTTP or non-GitHub URLs", () => {
+    expect(
+      isAllowedUpdateUrl("http://github.com/kuahcurry/alokasi-money-tracker/app.apk")
+    ).toBe(false);
+    expect(isAllowedUpdateUrl("https://evil.example.com/fake.apk")).toBe(false);
+    expect(isAllowedUpdateUrl("not-a-url")).toBe(false);
+  });
+});
 
 describe("compareSemver", () => {
   it("compares semantic versions accurately", () => {
