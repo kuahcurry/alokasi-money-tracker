@@ -28,6 +28,13 @@ export interface AppSettings {
   ocrEngine?: "offline" | "gemini";
   geminiApiKey?: string;
   fxRates?: Record<string, number>;
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
+  supabaseEmail?: string;
+  supabaseUserId?: string;
+  supabaseAccessToken?: string;
+  supabaseRefreshToken?: string;
+  lastSyncedAt?: number;
   updatedAt: number;
 }
 

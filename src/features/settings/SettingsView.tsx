@@ -31,6 +31,14 @@ import {
   isPlatformBiometricAvailable,
   registerBiometricCredential,
 } from "@/lib/security";
+import {
+  pullSnapshotFromSupabase,
+  pushSnapshotToSupabase,
+  refreshSupabaseSession,
+  signInSupabase,
+  signUpSupabase,
+  SUPABASE_SCHEMA_SQL,
+} from "@/lib/supabaseSync";
 import { WALLET_ICONS } from "@/lib/tokens";
 import { cn } from "@/lib/utils";
 
@@ -97,6 +105,175 @@ export function SettingsView({
 
   const [fxSheetOpen, setFxSheetOpen] = useState(false);
   const [fxDraft, setFxDraft] = useState<Record<string, string>>({});
+
+  // Phase 4: Optional Supabase Cloud Sync
+  const [syncSheetOpen, setSyncSheetOpen] = useState(false);
+  const [sbUrlDraft, setSbUrlDraft] = useState(
+    settings.supabaseUrl ?? import.meta.env.VITE_SUPABASE_URL ?? ""
+  );
+  const [sbKeyDraft, setSbKeyDraft] = useState(
+    settings.supabaseAnonKey ?? import.meta.env.VITE_SUPABASE_ANON_KEY ?? ""
+  );
+  const [sbEmailDraft, setSbEmailDraft] = useState(settings.supabaseEmail ?? "");
+  const [sbPasswordDraft, setSbPasswordDraft] = useState("");
+  const [syncBusy, setSyncBusy] = useState(false);
+
+  const openSyncSheet = () => {
+    setSbUrlDraft(settings.supabaseUrl ?? import.meta.env.VITE_SUPABASE_URL ?? "");
+    setSbKeyDraft(settings.supabaseAnonKey ?? import.meta.env.VITE_SUPABASE_ANON_KEY ?? "");
+    setSbEmailDraft(settings.supabaseEmail ?? "");
+    setSbPasswordDraft("");
+    setSyncSheetOpen(true);
+  };
+
+  const withValidToken = async () => {
+    const url = (settings.supabaseUrl ?? sbUrlDraft).trim();
+    const anonKey = (settings.supabaseAnonKey ?? sbKeyDraft).trim();
+    const userId = settings.supabaseUserId ?? "";
+    const accessToken = settings.supabaseAccessToken ?? "";
+    if (!url || !anonKey || !userId || !accessToken) {
+      throw new Error("Please sign in to Supabase first");
+    }
+    return { url, anonKey, userId, accessToken };
+  };
+
+  const handleSupabaseAuth = async (mode: "signin" | "signup") => {
+    if (!sbUrlDraft.trim() || !sbKeyDraft.trim() || !sbEmailDraft.trim() || !sbPasswordDraft) {
+      onNotify("Enter URL, anon key, email, and password");
+      return;
+    }
+    setSyncBusy(true);
+    try {
+      if (mode === "signin") {
+        const session = await signInSupabase(
+          sbUrlDraft,
+          sbKeyDraft,
+          sbEmailDraft,
+          sbPasswordDraft
+        );
+        await updateSettings({
+          supabaseUrl: sbUrlDraft.trim(),
+          supabaseAnonKey: sbKeyDraft.trim(),
+          supabaseEmail: session.email,
+          supabaseUserId: session.userId,
+          supabaseAccessToken: session.accessToken,
+          supabaseRefreshToken: session.refreshToken,
+        });
+        setSbPasswordDraft("");
+        onNotify("Connected to Supabase");
+      } else {
+        const res = await signUpSupabase(
+          sbUrlDraft,
+          sbKeyDraft,
+          sbEmailDraft,
+          sbPasswordDraft
+        );
+        if (res.needsEmailConfirmation) {
+          onNotify("Check your email to confirm signup, then Sign In");
+        } else {
+          await updateSettings({
+            supabaseUrl: sbUrlDraft.trim(),
+            supabaseAnonKey: sbKeyDraft.trim(),
+            supabaseEmail: res.session.email,
+            supabaseUserId: res.session.userId,
+            supabaseAccessToken: res.session.accessToken,
+            supabaseRefreshToken: res.session.refreshToken,
+          });
+          setSbPasswordDraft("");
+          onNotify("Account created and connected");
+        }
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Authentication failed");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handlePushCloud = async () => {
+    setSyncBusy(true);
+    try {
+      let creds = await withValidToken();
+      const json = await exportFullBackupJSON();
+      try {
+        await pushSnapshotToSupabase(creds, json);
+      } catch {
+        if (!settings.supabaseRefreshToken) throw new Error("Session expired; please sign in again");
+        const refreshed = await refreshSupabaseSession(
+          creds.url,
+          creds.anonKey,
+          settings.supabaseRefreshToken
+        );
+        await updateSettings({
+          supabaseAccessToken: refreshed.accessToken,
+          supabaseRefreshToken: refreshed.refreshToken,
+        });
+        creds = { ...creds, accessToken: refreshed.accessToken };
+        await pushSnapshotToSupabase(creds, json);
+      }
+      await updateSettings({ lastSyncedAt: Date.now() });
+      onNotify("Synced local data to cloud");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Cloud push failed");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handlePullCloud = async () => {
+    setSyncBusy(true);
+    try {
+      let creds = await withValidToken();
+      let pulled = null;
+      try {
+        pulled = await pullSnapshotFromSupabase(creds);
+      } catch {
+        if (!settings.supabaseRefreshToken) throw new Error("Session expired; please sign in again");
+        const refreshed = await refreshSupabaseSession(
+          creds.url,
+          creds.anonKey,
+          settings.supabaseRefreshToken
+        );
+        await updateSettings({
+          supabaseAccessToken: refreshed.accessToken,
+          supabaseRefreshToken: refreshed.refreshToken,
+        });
+        creds = { ...creds, accessToken: refreshed.accessToken };
+        pulled = await pullSnapshotFromSupabase(creds);
+      }
+
+      if (!pulled) {
+        onNotify("No cloud snapshot found yet");
+        return;
+      }
+
+      const authPreserve = {
+        supabaseUrl: creds.url,
+        supabaseAnonKey: creds.anonKey,
+        supabaseEmail: settings.supabaseEmail,
+        supabaseUserId: creds.userId,
+        supabaseAccessToken: creds.accessToken,
+        supabaseRefreshToken: settings.supabaseRefreshToken,
+        lastSyncedAt: Date.now(),
+      };
+      await importFullBackupJSON(pulled.payloadJson);
+      await updateSettings(authPreserve);
+      onNotify("Restored latest cloud snapshot");
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Cloud pull failed");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleSignOutCloud = async () => {
+    await updateSettings({
+      supabaseUserId: undefined,
+      supabaseAccessToken: undefined,
+      supabaseRefreshToken: undefined,
+    });
+    onNotify("Signed out of cloud sync");
+  };
 
   useEffect(() => {
     isPlatformBiometricAvailable().then(setBiometricSupported);
@@ -387,6 +564,25 @@ export function SettingsView({
           </div>
           <Icon name="chevron_right" size={18} className="text-muted" />
         </button>
+
+        <button
+          type="button"
+          onClick={openSyncSheet}
+          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+        >
+          <div className="flex items-center gap-3">
+            <Icon name="cloud_sync" size={20} className="text-primary" />
+            <div>
+              <p className="text-sm font-medium text-foreground">Cloud Sync (Supabase)</p>
+              <p className="text-xs text-muted">
+                {settings.supabaseAccessToken && settings.supabaseEmail
+                  ? `Connected · ${settings.supabaseEmail}`
+                  : "Optional multi-device sync"}
+              </p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="text-muted" />
+        </button>
       </Card>
 
       {/* Appearance & Privacy */}
@@ -491,9 +687,8 @@ export function SettingsView({
         </span>
         <div className="space-y-1.5 text-xs text-muted">
           <p className="text-primary font-medium">
-            Phase 1, 2 & 3 Active: Percentage Engine, Quick-Add, Analytics, Discipline Hub, Receipt OCR (Offline + Gemini), NLP/Voice, PIN/Biometric Lock & FX
+            All 4 Phases Active: Percentage Engine, Quick-Add, Analytics, Discipline Hub, Receipt OCR (Offline + Gemini), NLP/Voice, PIN/Biometric Lock, FX, Cloud Sync & Android APK Pipeline
           </p>
-          <p>Phase 4: Optional Supabase Sync, Capacitor Android APK & GitHub Actions</p>
         </div>
       </Card>
 
@@ -921,6 +1116,122 @@ export function SettingsView({
             </Button>
             <Button variant="primary" className="flex-1" onClick={handleSaveFx}>
               <span>Save Rates</span>
+            </Button>
+          </div>
+        </div>
+      </Sheet>
+
+      {/* Supabase Cloud Sync Sheet */}
+      <Sheet
+        open={syncSheetOpen}
+        onOpenChange={setSyncSheetOpen}
+        title="Cloud Sync (Supabase)"
+        description="Sync encrypted-at-rest JSON snapshots across your phone and laptop"
+      >
+        <div className="space-y-4">
+          {settings.supabaseAccessToken && settings.supabaseUserId ? (
+            <div className="space-y-3">
+              <Card tone="high" className="space-y-1 p-3.5 text-xs">
+                <p className="font-semibold text-primary">Connected Account</p>
+                <p className="text-sm font-medium text-foreground">
+                  {settings.supabaseEmail}
+                </p>
+                <p className="text-muted">
+                  {settings.lastSyncedAt
+                    ? `Last synced: ${new Date(settings.lastSyncedAt).toLocaleString()}`
+                    : "Not synced yet"}
+                </p>
+              </Card>
+
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="primary"
+                  disabled={syncBusy}
+                  onClick={handlePushCloud}
+                >
+                  <Icon name="cloud_upload" size={16} />
+                  <span>Push to Cloud</span>
+                </Button>
+                <Button
+                  variant="tonal"
+                  disabled={syncBusy}
+                  onClick={handlePullCloud}
+                >
+                  <Icon name="cloud_download" size={16} />
+                  <span>Pull from Cloud</span>
+                </Button>
+              </div>
+
+              <Button
+                variant="danger"
+                size="sm"
+                className="w-full"
+                onClick={handleSignOutCloud}
+              >
+                <span>Sign Out</span>
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <input
+                type="url"
+                value={sbUrlDraft}
+                onChange={(e) => setSbUrlDraft(e.target.value)}
+                placeholder="Supabase Project URL (https://xxx.supabase.co)"
+                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
+              />
+              <input
+                type="password"
+                value={sbKeyDraft}
+                onChange={(e) => setSbKeyDraft(e.target.value)}
+                placeholder="Supabase Anon Public Key"
+                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
+              />
+              <input
+                type="email"
+                value={sbEmailDraft}
+                onChange={(e) => setSbEmailDraft(e.target.value)}
+                placeholder="Email"
+                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
+              />
+              <input
+                type="password"
+                value={sbPasswordDraft}
+                onChange={(e) => setSbPasswordDraft(e.target.value)}
+                placeholder="Password"
+                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs outline-none"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="primary"
+                  disabled={syncBusy}
+                  onClick={() => handleSupabaseAuth("signin")}
+                >
+                  <span>Sign In</span>
+                </Button>
+                <Button
+                  variant="tonal"
+                  disabled={syncBusy}
+                  onClick={() => handleSupabaseAuth("signup")}
+                >
+                  <span>Sign Up</span>
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <div className="border-t border-border pt-3">
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              onClick={async () => {
+                await navigator.clipboard?.writeText(SUPABASE_SCHEMA_SQL);
+                onNotify("Supabase SQL schema copied");
+              }}
+            >
+              <Icon name="content_copy" size={15} />
+              <span>Copy Supabase SQL Setup</span>
             </Button>
           </div>
         </div>

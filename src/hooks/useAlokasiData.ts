@@ -20,6 +20,7 @@ import type {
 import { computeCycleSummary, type CycleSummary } from "@/lib/allocator";
 import { getDueRecurringRules } from "@/lib/analytics";
 import { getCycleWindow, type CycleWindow } from "@/lib/cycle";
+import { syncNativeStatusBar } from "@/lib/native";
 
 export interface AlokasiDataState {
   ready: boolean;
@@ -92,6 +93,7 @@ export function useAlokasiData(): AlokasiDataState {
       if (themeMeta) {
         themeMeta.setAttribute("content", shouldBeDark ? "#000000" : "#F6F7F9");
       }
+      void syncNativeStatusBar(shouldBeDark);
     };
 
     applyTheme();

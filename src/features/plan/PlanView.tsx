@@ -38,6 +38,7 @@ import {
   computeGoalProjection,
 } from "@/lib/analytics";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
+import { triggerHaptic } from "@/lib/haptics";
 import { BUCKET_COLOR_LIST, BUCKET_COLOR_TOKENS, type BucketColorKey } from "@/lib/tokens";
 import { cn, formatShortDate, getTodayISO } from "@/lib/utils";
 
@@ -161,6 +162,7 @@ export function PlanView({
 
   const handleToggleNoSpend = async () => {
     const marked = await toggleNoSpendDay(getTodayISO());
+    void triggerHaptic("success");
     onNotify(marked ? "Today marked as No-Spend day" : "Removed today's No-Spend mark");
   };
 
@@ -670,6 +672,7 @@ export function PlanView({
                               summary.cycle.cycleKey,
                               getTodayISO()
                             );
+                            void triggerHaptic("success");
                             onNotify(`Logged ${rule.name}`);
                           }}
                         >

@@ -18,6 +18,7 @@ import type {
 } from "@/db/types";
 import type { CycleSummary } from "@/lib/allocator";
 import { convertToIDR, formatIDR, parseIDRInput } from "@/lib/currency";
+import { triggerHaptic } from "@/lib/haptics";
 import { compressReceiptImage } from "@/lib/image";
 import { parseNaturalExpense } from "@/lib/nlp";
 import { scanReceipt } from "@/lib/ocr";
@@ -257,6 +258,7 @@ export function QuickAddSheet({
   );
 
   const handleKeyPress = (key: (typeof NUMPAD_KEYS)[number] | "+") => {
+    void triggerHaptic("light");
     if (key === "backspace") {
       setExpr((prev) => prev.slice(0, -1));
       return;
@@ -468,6 +470,7 @@ export function QuickAddSheet({
         receiptImage,
       });
 
+      void triggerHaptic("success");
       onOpenChange(false);
       onSaved(editingTx ? "Transaction updated" : "Transaction saved");
     } finally {
