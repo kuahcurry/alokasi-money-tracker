@@ -41,6 +41,7 @@ import {
 } from "@/lib/allocator";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
+import { t } from "@/lib/i18n";
 import {
   ALLOCATION_PRESETS,
   BUCKET_COLOR_LIST,
@@ -101,6 +102,7 @@ export function BucketsView({
   onNotify,
 }: BucketsViewProps) {
   const masked = settings.privacyBlur;
+  const lang = settings.language;
 
   const [draftPcts, setDraftPcts] = useState<Record<string, number>>({});
   const [splitInputMode, setSplitInputMode] = useState<"percent" | "nominal">("percent");
@@ -394,17 +396,19 @@ export function BucketsView({
       <header className="flex items-center justify-between pt-1">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-foreground">
-            Buckets & Split
+            {t(lang, "buckets.title")}
           </h1>
           <p className="text-xs text-muted">
-            Partition {formatIDR(summary.distributableAllowance, { masked })} by %
+            {t(lang, "buckets.partitionBy")}{" "}
+            {formatIDR(summary.distributableAllowance, { masked })}{" "}
+            {t(lang, "buckets.byPct")}
           </p>
         </div>
         <div className="flex items-center gap-2">
           <PageHelpButton page="buckets" />
           <Button variant="tonal" size="sm" onClick={() => openBucketEditor("new")}>
             <Icon name="add" size={16} />
-            <span>New Bucket</span>
+            <span>{t(lang, "buckets.newBucket")}</span>
           </Button>
         </div>
       </header>
@@ -426,7 +430,9 @@ export function BucketsView({
                 size={14}
                 filled
               />
-              <span>Total: {pctValidation.sum}%</span>
+              <span>
+                {t(lang, "buckets.total")}: {pctValidation.sum}%
+              </span>
             </span>
             {!pctValidation.isValid && (
               <span className="text-xs text-muted tabular-nums">
@@ -444,7 +450,7 @@ export function BucketsView({
                 onClick={handleAutoBalance}
                 className="rounded-full border border-border bg-surface-high px-2.5 py-1 text-[11px] font-medium text-primary hover:bg-surface-highest cursor-pointer"
               >
-                Auto-balance
+                {t(lang, "buckets.autoBalance")}
               </button>
             )}
             <div className="inline-flex rounded-full border border-border bg-surface-high p-0.5 text-[11px] font-medium">
@@ -458,7 +464,7 @@ export function BucketsView({
                     : "text-muted hover:text-foreground"
                 )}
               >
-                By %
+                {t(lang, "buckets.byPercent")}
               </button>
               <button
                 type="button"
@@ -470,7 +476,7 @@ export function BucketsView({
                     : "text-muted hover:text-foreground"
                 )}
               >
-                Nominal
+                {t(lang, "buckets.nominal")}
               </button>
             </div>
           </div>
@@ -478,7 +484,7 @@ export function BucketsView({
 
         {splitInputMode === "nominal" && (
           <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs tabular-nums">
-            <span className="text-muted">Nominal converted automatically to %</span>
+            <span className="text-muted">{t(lang, "buckets.nominalHint")}</span>
             <span
               className={cn(
                 "font-semibold",
@@ -644,7 +650,9 @@ export function BucketsView({
           disabled={!pctValidation.isValid || !hasDirtyPcts || savingPct}
           onClick={handleSavePercentages}
         >
-          <span>{savingPct ? "Saving..." : "Save Percentage Split"}</span>
+          <span>
+            {savingPct ? t(lang, "buckets.saving") : t(lang, "buckets.saveSplit")}
+          </span>
         </Button>
       </Card>
 
@@ -653,10 +661,10 @@ export function BucketsView({
         <div className="flex items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-semibold text-foreground">
-              Fixed-First Deductions
+              {t(lang, "buckets.fixedFirstTitle")}
             </h2>
             <p className="text-xs text-muted">
-              Deduct fixed bills before splitting the rest by %
+              {t(lang, "buckets.fixedFirstDesc")}
             </p>
           </div>
 
@@ -797,7 +805,7 @@ export function BucketsView({
             onClick={() => openFixedEditor(undefined, "bill")}
           >
             <Icon name="add" size={16} />
-            <span>Add Bill</span>
+            <span>{t(lang, "buckets.addBill")}</span>
           </Button>
           <Button
             variant="tonal"
@@ -805,7 +813,7 @@ export function BucketsView({
             onClick={() => openFixedEditor(undefined, "subscription")}
           >
             <Icon name="subscriptions" size={16} />
-            <span>Add Subscription</span>
+            <span>{t(lang, "buckets.addSub")}</span>
           </Button>
         </div>
       </Card>
@@ -814,10 +822,10 @@ export function BucketsView({
       <Card tone="low" className="flex items-center justify-between gap-3 p-4">
         <div>
           <h2 className="text-sm font-semibold text-foreground">
-            Month-End Rollover Engine
+            {t(lang, "buckets.rolloverTitle")}
           </h2>
           <p className="text-xs text-muted">
-            Apply Carry Over, Sweep to Savings, or Reset rules
+            {t(lang, "buckets.rolloverDesc")}
           </p>
         </div>
         <Button variant="tonal" size="sm" onClick={() => setRolloverOpen(true)}>

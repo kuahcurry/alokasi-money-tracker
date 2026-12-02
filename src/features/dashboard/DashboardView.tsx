@@ -78,6 +78,7 @@ export function DashboardView({
 }: DashboardViewProps) {
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
   const masked = settings.privacyBlur;
+  const lang = settings.language;
   const todayISO = getTodayISO();
 
   const todaySpent = useMemo(
@@ -133,7 +134,8 @@ export function DashboardView({
           <div>
             <h1 className="text-base font-bold tracking-tight text-foreground">Alokasi</h1>
             <p className="text-xs text-muted tabular-nums">
-              {getTimeGreeting(settings.language)} · {summary.cycle.daysRemaining}d left
+              {getTimeGreeting(lang)} · {summary.cycle.daysRemaining}
+              {t(lang, "home.daysLeft")}
             </p>
           </div>
         </div>
@@ -147,7 +149,7 @@ export function DashboardView({
               void togglePrivacyBlur();
             }}
             aria-label={masked ? "Show balances" : "Hide balances"}
-            className="inline-flex size-9 items-center justify-center rounded-full border border-foreground/10 bg-surface/75 backdrop-blur-xs text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
+            className="inline-flex size-9 items-center justify-center rounded-full border border-foreground/10 bg-surface text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
           >
             <Icon name={masked ? "visibility_off" : "visibility"} size={19} />
           </button>
@@ -158,7 +160,7 @@ export function DashboardView({
               onNavigateTab("settings");
             }}
             aria-label="Open settings"
-            className="inline-flex size-9 items-center justify-center rounded-full border border-foreground/10 bg-surface/75 backdrop-blur-xs text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
+            className="inline-flex size-9 items-center justify-center rounded-full border border-foreground/10 bg-surface text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
           >
             <Icon name="settings" size={19} />
           </button>
@@ -227,7 +229,9 @@ export function DashboardView({
           </div>
 
           <div className="rounded-2xl border border-primary/25 bg-primary/10 px-3 py-1.5 text-right">
-            <p className="text-[11px] font-medium text-primary">Safe / day</p>
+            <p className="text-[11px] font-medium text-primary">
+              {t(lang, "home.safePerDay")}
+            </p>
             <p className="text-sm font-bold text-primary tabular-nums">
               {formatIDR(summary.safeToSpendPerDay, { compact: true, masked })}
             </p>
@@ -237,16 +241,17 @@ export function DashboardView({
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs text-muted tabular-nums">
             <span>
-              Spent {formatIDR(summary.totalSpent, { compact: true, masked })} of{" "}
+              {t(lang, "home.spent")}{" "}
+              {formatIDR(summary.totalSpent, { compact: true, masked })}{" "}
+              {t(lang, "home.of")}{" "}
               {formatIDR(summary.totalAvailable, { compact: true, masked })}
             </span>
             <span>
-              Cycle {Math.round(summary.cycle.progressPct)}% elapsed
+              {Math.round(summary.cycle.progressPct)}% {t(lang, "home.cycleElapsed")}
             </span>
           </div>
           <ProgressBar
             valuePct={summary.overallSpentPct}
-            pacePct={summary.cycle.progressPct}
             barClassName={
               summary.overallSpentPct >= 100
                 ? "bg-danger"
@@ -292,7 +297,7 @@ export function DashboardView({
           {summary.receivedTowardTarget > 0 && (
             <div className="flex items-center justify-between rounded-xl border border-primary/20 bg-primary/8 px-2.5 py-1.5 text-[11px] tabular-nums">
               <span className="text-muted">
-                {t(settings.language, "home.received")} toward target
+                {t(lang, "home.receivedTowardTarget")}
               </span>
               <span className="font-semibold text-primary">
                 {formatIDR(summary.receivedTowardTarget, { compact: true, masked })} /{" "}
@@ -311,10 +316,10 @@ export function DashboardView({
             void triggerHaptic("light");
             onNavigateTab("activity");
           }}
-          className="flex flex-col items-start justify-between rounded-2xl border border-border bg-surface p-3 text-left transition-transform active:scale-[0.98] cursor-pointer"
+          className="flex flex-col items-start justify-between rounded-2xl border border-border bg-surface p-3 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
         >
           <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            Today
+            {t(lang, "home.today")}
           </span>
           <span className="mt-1 truncate text-xs font-bold text-foreground tabular-nums">
             {formatIDR(todaySpent, { compact: true, masked })}
@@ -327,7 +332,7 @@ export function DashboardView({
             void triggerHaptic("light");
             onNavigateTab("plan");
           }}
-          className="flex flex-col items-start justify-between rounded-2xl border border-border bg-surface p-3 text-left transition-transform active:scale-[0.98] cursor-pointer"
+          className="flex flex-col items-start justify-between rounded-2xl border border-border bg-surface p-3 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
         >
           <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
             <Icon
@@ -337,10 +342,11 @@ export function DashboardView({
                 streaks.underBudgetStreak > 0 ? "text-warning" : "text-muted"
               }
             />
-            <span>Streak</span>
+            <span>{t(lang, "home.streak")}</span>
           </span>
           <span className="mt-1 text-xs font-bold text-foreground tabular-nums">
-            {streaks.underBudgetStreak}d pace
+            {streaks.underBudgetStreak}
+            {t(lang, "home.daysPace")}
           </span>
         </button>
 
@@ -358,7 +364,7 @@ export function DashboardView({
             }
           }}
           className={cn(
-            "flex flex-col items-start justify-between rounded-2xl border p-3 text-left transition-all active:scale-[0.97] cursor-pointer",
+            "flex flex-col items-start justify-between rounded-2xl border p-3 text-left transition-[transform,background-color,border-color] duration-150 active:scale-[0.97] cursor-pointer",
             streaks.isTodayNoSpend
               ? "border-primary/40 bg-primary/15 text-primary"
               : "border-border bg-surface text-foreground hover:bg-surface-high"
@@ -372,11 +378,11 @@ export function DashboardView({
               className={streaks.isTodayNoSpend ? "text-primary" : "text-muted"}
             />
             <span className={streaks.isTodayNoSpend ? "text-primary" : ""}>
-              No-Spend
+              {t(lang, "home.noSpend")}
             </span>
           </span>
           <span className="mt-1 text-xs font-bold">
-            {streaks.isTodayNoSpend ? "Active" : "Mark Day"}
+            {streaks.isTodayNoSpend ? t(lang, "home.active") : t(lang, "home.markDay")}
           </span>
         </button>
       </div>
@@ -385,14 +391,14 @@ export function DashboardView({
       <Card tone="low" className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Percentage Split
+            {t(lang, "home.percentageSplit")}
           </span>
           <button
             type="button"
             onClick={() => onNavigateTab("buckets")}
             className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:opacity-80 cursor-pointer"
           >
-            <span>Adjust</span>
+            <span>{t(lang, "home.adjust")}</span>
             <Icon name="tune" size={14} />
           </button>
         </div>
@@ -430,9 +436,9 @@ export function DashboardView({
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Buckets
+            {t(lang, "home.buckets")}
           </h2>
-          <span className="text-[11px] text-muted">Fill = spent · Line = pace</span>
+          <span className="text-[11px] text-muted">{t(lang, "home.fillSpent")}</span>
         </div>
 
         <div className="space-y-2.5">
@@ -445,7 +451,6 @@ export function DashboardView({
                   ? "#F59E0B"
                   : token.hex;
             const fillPct = Math.min(100, Math.max(0, stat.spentPct));
-            const pacePct = Math.min(100, Math.max(0, summary.cycle.progressPct));
             const roundedBucketPct = Math.round(stat.bucket.percentage * 10) / 10;
 
             return (
@@ -469,21 +474,12 @@ export function DashboardView({
                   }}
                 />
 
-                {/* Cycle Pace Marker Line */}
-                {pacePct > 0 && pacePct < 100 && (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-2 w-px bg-foreground/20"
-                    style={{ left: `${pacePct}%` }}
-                  />
-                )}
-
                 <div className="relative z-10">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <div
                         className={cn(
-                          "flex size-10 shrink-0 items-center justify-center rounded-2xl border border-border/50 backdrop-blur-xs",
+                          "flex size-10 shrink-0 items-center justify-center rounded-2xl border border-border/50",
                           token.bgSoft
                         )}
                       >
@@ -517,7 +513,8 @@ export function DashboardView({
                   <div className="mt-3 space-y-1 border-t border-foreground/10 pt-2 text-xs tabular-nums">
                     <div className="flex items-center justify-between gap-2">
                       <p className="min-w-0 truncate text-muted">
-                        {formatIDR(stat.spent, { compact: true, masked })} spent of{" "}
+                        {formatIDR(stat.spent, { compact: true, masked })}{" "}
+                        {t(lang, "home.of")}{" "}
                         {formatIDR(stat.available, { compact: true, masked })}
                         {stat.transfersNet !== 0 && (
                           <span
@@ -547,14 +544,14 @@ export function DashboardView({
                         )}
                       >
                         {stat.status === "over"
-                          ? `${Math.round(stat.spentPct)}% · Over`
-                          : `${Math.round(stat.spentPct)}% used`}
+                          ? `${Math.round(stat.spentPct)}% · ${t(lang, "home.over")}`
+                          : `${Math.round(stat.spentPct)}% ${t(lang, "home.used")}`}
                       </span>
                     </div>
 
                     {stat.dailyLimit !== null && (
                       <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="text-muted">Daily cap</span>
+                        <span className="text-muted">{t(lang, "home.dailyCap")}</span>
                         <span
                           className={cn(
                             "whitespace-nowrap font-semibold",
@@ -565,7 +562,8 @@ export function DashboardView({
                                 : "text-primary"
                           )}
                         >
-                          Today {formatIDR(stat.todaySpent, { compact: true, masked })} /{" "}
+                          {t(lang, "home.today")}{" "}
+                          {formatIDR(stat.todaySpent, { compact: true, masked })} /{" "}
                           {formatIDR(stat.dailyLimit, { compact: true, masked })}
                         </span>
                       </div>
@@ -582,24 +580,26 @@ export function DashboardView({
       <section className="space-y-2">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Recent Activity
+            {t(lang, "home.recentActivity")}
           </h2>
           <button
             type="button"
             onClick={() => onNavigateTab("activity")}
             className="text-xs font-medium text-primary hover:opacity-80 cursor-pointer"
           >
-            View all
+            {t(lang, "home.viewAll")}
           </button>
         </div>
 
         <Card className="p-1.5">
           {recentTransactions.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 py-8 text-center">
+            <div className="flex flex-col items-center justify-center gap-2 px-6 py-8 text-center">
               <Icon name="receipt_long" size={28} className="text-muted" />
-              <p className="text-sm font-medium text-foreground">No transactions yet</p>
+              <p className="text-sm font-medium text-foreground">
+                {t(lang, "home.noTransactions")}
+              </p>
               <p className="max-w-xs text-xs text-muted">
-                Tap the + button below to log your first expense in under 3 seconds.
+                {t(lang, "home.logExpense")}
               </p>
             </div>
           ) : (

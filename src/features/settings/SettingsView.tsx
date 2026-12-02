@@ -789,7 +789,7 @@ export function SettingsView({
               {t(settings.language, "settings.title")}
             </h1>
             <p className="text-xs text-muted">
-              Allowance target, accounts, sync &amp; backups
+              {t(settings.language, "settings.subtitle")}
             </p>
           </div>
         </div>
@@ -815,7 +815,7 @@ export function SettingsView({
             <Icon name="payments" size={20} className="text-primary" />
             <div>
               <p className="text-sm font-medium text-foreground">
-                Allowance & Payday Cycle
+                {t(settings.language, "settings.allowanceTitle")}
               </p>
               <p className="text-xs text-muted tabular-nums">
                 {formatIDR(settings.monthlyAllowance, { masked: settings.privacyBlur })} ·{" "}
@@ -834,7 +834,9 @@ export function SettingsView({
           <div className="flex items-center gap-3">
             <Icon name="account_balance_wallet" size={20} className="text-info" />
             <div>
-              <p className="text-sm font-medium text-foreground">Wallets</p>
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.walletsTitle")}
+              </p>
               <p className="text-xs text-muted">{wallets.length} payment sources</p>
             </div>
           </div>
@@ -849,7 +851,9 @@ export function SettingsView({
           <div className="flex items-center gap-3">
             <Icon name="bolt" size={20} className="text-warning" />
             <div>
-              <p className="text-sm font-medium text-foreground">Quick Templates</p>
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.templatesTitle")}
+              </p>
               <p className="text-xs text-muted">{templates.length} 1-tap presets</p>
             </div>
           </div>
@@ -869,7 +873,7 @@ export function SettingsView({
             <Icon name="auto_awesome" size={20} className="text-primary" />
             <div>
               <p className="text-sm font-medium text-foreground">
-                Merchant Auto-Rules
+                {t(settings.language, "settings.rulesTitle")}
               </p>
               <p className="text-xs text-muted">
                 {merchantRules.length} learned keyword rules
@@ -893,7 +897,7 @@ export function SettingsView({
             <Icon name="notifications_active" size={20} className="text-warning" />
             <div>
               <p className="text-sm font-medium text-foreground">
-                Reminders & Notifications
+                {t(settings.language, "settings.remindersTitle")}
               </p>
               <p className="text-xs text-muted tabular-nums">
                 {settings.dailyReminderEnabled
@@ -916,7 +920,9 @@ export function SettingsView({
           <div className="flex items-center gap-3">
             <Icon name="lock" size={20} className="text-primary" />
             <div>
-              <p className="text-sm font-medium text-foreground">Security & App Lock</p>
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.securityTitle")}
+              </p>
               <p className="text-xs text-muted">
                 {settings.pinHash
                   ? settings.biometricCredentialId
@@ -941,7 +947,9 @@ export function SettingsView({
           <div className="flex items-center gap-3">
             <Icon name="document_scanner" size={20} className="text-info" />
             <div>
-              <p className="text-sm font-medium text-foreground">Receipt OCR Engine</p>
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.ocrTitle")}
+              </p>
               <p className="text-xs text-muted">
                 {(settings.ocrEngine ?? "offline") === "gemini" && settings.geminiApiKey
                   ? "Gemini Vision + Offline fallback"
@@ -960,7 +968,9 @@ export function SettingsView({
           <div className="flex items-center gap-3">
             <Icon name="currency_exchange" size={20} className="text-muted" />
             <div>
-              <p className="text-sm font-medium text-foreground">Travel FX Rates</p>
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.fxTitle")}
+              </p>
               <p className="text-xs text-muted">Offline foreign currency to IDR rates</p>
             </div>
           </div>
@@ -975,7 +985,9 @@ export function SettingsView({
           <div className="flex items-center gap-3">
             <Icon name="cloud_sync" size={20} className="text-primary" />
             <div>
-              <p className="text-sm font-medium text-foreground">Cloud Sync</p>
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.syncTitle")}
+              </p>
               <p className="text-xs text-muted">
                 {settings.githubGistToken && settings.githubUsername
                   ? `GitHub Gist · @${settings.githubUsername}`
@@ -1021,8 +1033,12 @@ export function SettingsView({
 
         <div className="flex items-center justify-between border-t border-border pt-3">
           <div>
-            <p className="text-sm font-medium text-foreground">Privacy Blur</p>
-            <p className="text-xs text-muted">Mask IDR balances across dashboard</p>
+            <p className="text-sm font-medium text-foreground">
+              {t(settings.language, "settings.privacyBlur")}
+            </p>
+            <p className="text-xs text-muted">
+              {t(settings.language, "settings.privacyBlurDesc")}
+            </p>
           </div>
           <Switch.Root
             checked={settings.privacyBlur}
@@ -1035,8 +1051,12 @@ export function SettingsView({
 
         <div className="flex items-center justify-between border-t border-border pt-3">
           <div>
-            <p className="text-sm font-medium text-foreground">Tactile Haptics</p>
-            <p className="text-xs text-muted">Subtle vibration on taps and saves</p>
+            <p className="text-sm font-medium text-foreground">
+              {t(settings.language, "settings.haptics")}
+            </p>
+            <p className="text-xs text-muted">
+              {t(settings.language, "settings.hapticsDesc")}
+            </p>
           </div>
           <Switch.Root
             checked={settings.hapticsEnabled ?? true}
@@ -1052,8 +1072,12 @@ export function SettingsView({
 
         <div className="flex items-center justify-between border-t border-border pt-3">
           <div>
-            <p className="text-sm font-medium text-foreground">Micro Sound Rewards</p>
-            <p className="text-xs text-muted">Crisp soft tone when logging or saving</p>
+            <p className="text-sm font-medium text-foreground">
+              {t(settings.language, "settings.sound")}
+            </p>
+            <p className="text-xs text-muted">
+              {t(settings.language, "settings.soundDesc")}
+            </p>
           </div>
           <Switch.Root
             checked={settings.soundEffects ?? true}
@@ -1069,8 +1093,12 @@ export function SettingsView({
 
         <div className="flex items-center justify-between border-t border-border pt-3">
           <div>
-            <p className="text-sm font-medium text-foreground">Language</p>
-            <p className="text-xs text-muted">English default or Bahasa Indonesia</p>
+            <p className="text-sm font-medium text-foreground">
+              {t(settings.language, "settings.language")}
+            </p>
+            <p className="text-xs text-muted">
+              {t(settings.language, "settings.languageDesc")}
+            </p>
           </div>
           <div className="inline-flex rounded-full border border-border bg-surface-high p-0.5 text-xs font-semibold">
             {(
@@ -1100,7 +1128,7 @@ export function SettingsView({
       {/* Data & Backup */}
       <Card className="space-y-3 p-4">
         <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
-          Data &amp; Cloud Backup
+          {t(settings.language, "settings.dataBackup")}
         </span>
 
         <Button
@@ -1110,17 +1138,17 @@ export function SettingsView({
           onClick={handleExportDriveBackup}
         >
           <Icon name="add_to_drive" size={16} />
-          <span>Backup to Google Drive</span>
+          <span>{t(settings.language, "settings.backupDrive")}</span>
         </Button>
 
         <div className="grid grid-cols-2 gap-2">
           <Button variant="tonal" size="sm" onClick={handleExportJSON}>
             <Icon name="download" size={16} />
-            <span>JSON File</span>
+            <span>{t(settings.language, "settings.jsonFile")}</span>
           </Button>
           <Button variant="tonal" size="sm" onClick={handleExportCSV}>
             <Icon name="table_view" size={16} />
-            <span>Export CSV</span>
+            <span>{t(settings.language, "settings.csvExport")}</span>
           </Button>
         </div>
 
@@ -1143,7 +1171,7 @@ export function SettingsView({
           onClick={() => fileInputRef.current?.click()}
         >
           <Icon name="upload" size={16} />
-          <span>Restore from Device / Google Drive</span>
+          <span>{t(settings.language, "settings.restoreBackup")}</span>
         </Button>
 
         <Button
@@ -1153,7 +1181,7 @@ export function SettingsView({
           onClick={() => setResetConfirmOpen(true)}
         >
           <Icon name="restart_alt" size={16} />
-          <span>Reset All Local Data</span>
+          <span>{t(settings.language, "settings.resetApp")}</span>
         </Button>
       </Card>
 
@@ -1181,7 +1209,9 @@ export function SettingsView({
             onClick={handleCheckUpdate}
           >
             <Icon name="system_update" size={16} />
-            <span>{checkingUpdate ? "Checking..." : "Check Updates"}</span>
+            <span>
+              {checkingUpdate ? "Checking..." : t(settings.language, "settings.checkUpdate")}
+            </span>
           </Button>
         </div>
 

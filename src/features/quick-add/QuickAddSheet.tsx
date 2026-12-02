@@ -34,6 +34,7 @@ import type { CycleSummary } from "@/lib/allocator";
 import { scheduleGistAutoSync } from "@/lib/autoSync";
 import { convertToIDR, formatIDR, parseIDRInput } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
+import { t } from "@/lib/i18n";
 import { compressReceiptImage } from "@/lib/image";
 import { extractLearnableKeyword, matchMerchantRule } from "@/lib/merchantRules";
 import { parseNaturalExpense } from "@/lib/nlp";
@@ -86,7 +87,16 @@ const NUMPAD_KEYS = [
   "backspace",
 ] as const;
 
-export function QuickAddSheet({
+let cachedSpeechSupported: boolean | null = null;
+
+export function QuickAddSheet(props: QuickAddSheetProps) {
+  if (!props.open && !props.sharedReceipt) {
+    return null;
+  }
+  return <QuickAddSheetInner {...props} />;
+}
+
+function QuickAddSheetInner({
   open,
   onOpenChange,
   initialTab = "expense",
@@ -107,6 +117,7 @@ export function QuickAddSheet({
 }: QuickAddSheetProps) {
   const receiptInputRef = useRef<HTMLInputElement>(null);
   const processedSharedAtRef = useRef<number | null>(null);
+  const lang = settings.language;
 
   const [tab, setTab] = useState<"expense" | "income" | "transfer">(initialTab);
   const [expr, setExpr] = useState("");
@@ -153,7 +164,9 @@ export function QuickAddSheet({
   const [toBucketId, setToBucketId] = useState(activeBuckets[1]?.id ?? activeBuckets[0]?.id ?? "");
   const [toWalletId, setToWalletId] = useState(wallets[1]?.id ?? wallets[0]?.id ?? "");
   const [saving, setSaving] = useState(false);
-  const [speechSupported, setSpeechSupported] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(
+    () => cachedSpeechSupported ?? false
+  );
 
   // Quick Suggestions Manager
   const [tplSheetOpen, setTplSheetOpen] = useState(false);
@@ -165,7 +178,11 @@ export function QuickAddSheet({
   const [showTplIcons, setShowTplIcons] = useState(false);
 
   useEffect(() => {
-    isVoiceInputAvailable().then(setSpeechSupported);
+    if (cachedSpeechSupported !== null) return;
+    isVoiceInputAvailable().then((ok) => {
+      cachedSpeechSupported = ok;
+      setSpeechSupported(ok);
+    });
   }, []);
 
   const fxRates = useMemo(
@@ -740,7 +757,7 @@ export function QuickAddSheet({
       <Sheet
         open={open}
         onOpenChange={onOpenChange}
-        title={editingTx ? "Edit Transaction" : "Quick Log"}
+        title={editingTx ? t(lang, "quickAdd.editTitle") : t(lang, "quickAdd.title")}
         headerRight={
           editingTx ? (
             <button
@@ -761,9 +778,9 @@ export function QuickAddSheet({
         >
           <Tabs.List className="grid grid-cols-3 gap-1 rounded-2xl border border-border bg-surface-high p-1">
             {[
-              { id: "expense", label: "Expense" },
-              { id: "income", label: "Income" },
-              { id: "transfer", label: "Transfer" },
+              { id: "expense", label: t(lang, "tab.expense") },
+              { id: "income", label: t(lang, "tab.income") },
+              { id: "transfer", label: t(lang, "tab.transfer") },
             ].map((item) => (
               <Tabs.Trigger
                 key={item.id}
@@ -791,7 +808,7 @@ export function QuickAddSheet({
                         applyNaturalText(nlpInput);
                       }
                     }}
-                    placeholder="Try: lunch 25rb food gopay #work"
+                    placeholder={t(lang, "quickAdd.nlpPlaceholder")}
                     className="min-w-0 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted"
                   />
                   {nlpInput.trim() && (
@@ -800,7 +817,7 @@ export function QuickAddSheet({
                       onClick={() => applyNaturalText(nlpInput)}
                       className="rounded-lg bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary cursor-pointer"
                     >
-                      Parse
+                      {t(lang, "quickAdd.parse")}
                     </button>
                   )}
                 </div>
@@ -907,7 +924,11 @@ export function QuickAddSheet({
                 className="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-primary/45 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
               >
                 <Icon name="add" size={14} />
-                <span>{templates.length > 0 ? "Edit" : "Add Suggestion"}</span>
+                <span>
+                  {templates.length > 0
+                    ? t(lang, "quickAdd.editSuggestions")
+                    : t(lang, "quickAdd.addSuggestion")}
+                </span>
               </button>
             </div>
           )}
@@ -1010,7 +1031,7 @@ export function QuickAddSheet({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-                  {splitMode ? "Split Across Buckets" : "Bucket"}
+                  {splitMode ? t(lang, "quickAdd.splitAcross") : t(lang, "quickAdd.bucket")}
                 </span>
                 {matchedRuleBucket && !splitMode && (
                   <span className="truncate rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
@@ -1059,7 +1080,9 @@ export function QuickAddSheet({
                   )}
                 >
                   <Icon name="call_split" size={14} />
-                  <span>{splitMode ? "Split Active" : "Split"}</span>
+                  <span>
+                    {splitMode ? t(lang, "quickAdd.splitActive") : t(lang, "quickAdd.split")}
+                  </span>
                 </button>
               </div>
             </div>
@@ -1295,7 +1318,7 @@ export function QuickAddSheet({
                     : "text-muted hover:text-foreground"
                 )}
               >
-                Allowance Target
+                {t(lang, "quickAdd.allowanceTarget")}
               </button>
               <button
                 type="button"
@@ -1307,7 +1330,7 @@ export function QuickAddSheet({
                     : "text-muted hover:text-foreground"
                 )}
               >
-                Bonus / Extra
+                {t(lang, "quickAdd.bonusExtra")}
               </button>
             </div>
 
@@ -1388,7 +1411,7 @@ export function QuickAddSheet({
                     : "border-border bg-surface-high text-muted"
                 )}
               >
-                Bucket to Bucket
+                {t(lang, "quickAdd.bucketToBucket")}
               </button>
               <button
                 type="button"
@@ -1400,7 +1423,7 @@ export function QuickAddSheet({
                     : "border-border bg-surface-high text-muted"
                 )}
               >
-                Wallet to Wallet
+                {t(lang, "quickAdd.walletToWallet")}
               </button>
             </div>
 
@@ -1564,7 +1587,7 @@ export function QuickAddSheet({
               type="text"
               value={note}
               onChange={(e) => handleNoteChange(e.target.value)}
-              placeholder="Optional note (e.g., Kopi Kenangan)..."
+              placeholder={t(lang, "quickAdd.notePlaceholder")}
               className="col-span-2 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
             />
             <input
@@ -1646,7 +1669,13 @@ export function QuickAddSheet({
             disabled={!canSubmit || saving}
             onClick={handleSave}
           >
-            <span>{saving ? "Saving..." : editingTx ? "Update Transaction" : "Save Entry"}</span>
+            <span>
+              {saving
+                ? t(lang, "quickAdd.saving")
+                : editingTx
+                  ? t(lang, "quickAdd.updateEntry")
+                  : t(lang, "quickAdd.saveEntry")}
+            </span>
           </Button>
         </Tabs.Root>
       </Sheet>

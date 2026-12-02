@@ -24,6 +24,7 @@ import {
   formatMonthlyReportText,
 } from "@/lib/analytics";
 import { formatIDR } from "@/lib/currency";
+import { t } from "@/lib/i18n";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
 import { cn, formatShortDate } from "@/lib/utils";
 
@@ -45,6 +46,7 @@ export function InsightsView({
   wishlistItems,
 }: InsightsViewProps) {
   const masked = settings.privacyBlur;
+  const lang = settings.language;
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
 
@@ -89,9 +91,11 @@ export function InsightsView({
     <div className="space-y-5 pb-4">
       <header className="flex items-center justify-between gap-2 pt-1">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">Insights</h1>
+          <h1 className="text-xl font-bold tracking-tight text-foreground">
+            {t(lang, "insights.title")}
+          </h1>
           <p className="text-xs text-muted">
-            Monthly health score, forecast & conclusions
+            {t(lang, "insights.subtitle")}
           </p>
         </div>
 
@@ -103,7 +107,7 @@ export function InsightsView({
             className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/12 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 cursor-pointer"
           >
             <Icon name="auto_awesome" size={15} filled />
-            <span>Wrapped</span>
+            <span>{t(lang, "insights.wrapped")}</span>
           </button>
         </div>
       </header>
@@ -113,7 +117,7 @@ export function InsightsView({
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Monthly Health Score
+              {t(lang, "insights.healthScore")}
             </p>
             <div className="mt-1 flex items-baseline gap-2">
               <span className="text-3xl font-bold tracking-tight text-foreground tabular-nums">
@@ -140,29 +144,29 @@ export function InsightsView({
         <div className="grid grid-cols-2 gap-2.5 text-xs">
           {[
             {
-              label: "Savings",
-              sub: "Projected rate",
+              label: t(lang, "insights.savings"),
+              sub: t(lang, "insights.savingsSub"),
               icon: "savings",
               val: health.pillars.savingsScore,
               max: 30,
             },
             {
-              label: "Pacing",
-              sub: "Cycle tempo",
+              label: t(lang, "insights.pacing"),
+              sub: t(lang, "insights.pacingSub"),
               icon: "speed",
               val: health.pillars.pacingScore,
               max: 25,
             },
             {
-              label: "Buckets",
-              sub: "Limit health",
+              label: t(lang, "insights.buckets"),
+              sub: t(lang, "insights.bucketsSub"),
               icon: "pie_chart",
               val: health.pillars.adherenceScore,
               max: 25,
             },
             {
-              label: "Habits",
-              sub: "Streak & focus",
+              label: t(lang, "insights.habits"),
+              sub: t(lang, "insights.habitsSub"),
               icon: "local_fire_department",
               val: health.pillars.habitScore,
               max: 20,
@@ -215,7 +219,7 @@ export function InsightsView({
         <div className="space-y-2 border-t border-border pt-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Monthly Conclusions
+              {t(lang, "insights.conclusions")}
             </span>
             <button
               type="button"
@@ -223,7 +227,7 @@ export function InsightsView({
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:opacity-80 cursor-pointer"
             >
               <Icon name={copiedReport ? "check" : "content_copy"} size={13} />
-              <span>{copiedReport ? "Copied" : "Copy Report"}</span>
+              <span>{copiedReport ? t(lang, "insights.copied") : t(lang, "insights.copyReport")}</span>
             </button>
           </div>
           <ul className="space-y-1.5">
@@ -248,7 +252,7 @@ export function InsightsView({
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
-            End-of-Cycle Forecast
+            {t(lang, "insights.forecast")}
           </h2>
           <span
             className={cn(
@@ -258,13 +262,15 @@ export function InsightsView({
                 : "border-danger/30 bg-danger/12 text-danger"
             )}
           >
-            {health.forecast.onTrack ? "Surplus pace" : "Deficit risk"}
+            {health.forecast.onTrack
+              ? t(lang, "insights.surplusPace")
+              : t(lang, "insights.deficitRisk")}
           </span>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 text-xs">
           <div className="rounded-2xl border border-border bg-surface-high p-3">
-            <p className="text-muted">Projected Spend</p>
+            <p className="text-muted">{t(lang, "insights.projectedSpend")}</p>
             <p className="mt-0.5 text-base font-bold text-foreground tabular-nums">
               {formatIDR(health.forecast.projectedEndSpend, {
                 compact: true,
@@ -273,7 +279,7 @@ export function InsightsView({
             </p>
           </div>
           <div className="rounded-2xl border border-border bg-surface-high p-3 text-right">
-            <p className="text-muted">Projected Closing</p>
+            <p className="text-muted">{t(lang, "insights.projectedClosing")}</p>
             <p
               className={cn(
                 "mt-0.5 text-base font-bold tabular-nums",
@@ -290,21 +296,21 @@ export function InsightsView({
             </p>
           </div>
           <div className="rounded-2xl border border-border bg-surface-high p-3">
-            <p className="text-muted">Current Burn Rate</p>
+            <p className="text-muted">{t(lang, "insights.burnRate")}</p>
             <p className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
               {formatIDR(health.forecast.dailyBurnRate, {
                 compact: true,
                 masked,
               })}
-              /day
+              /d
             </p>
           </div>
           <div className="rounded-2xl border border-border bg-surface-high p-3 text-right">
-            <p className="text-muted">Balance Runway</p>
+            <p className="text-muted">{t(lang, "insights.runway")}</p>
             <p className="mt-0.5 text-sm font-semibold text-foreground tabular-nums">
               {health.forecast.runwayDays === null
-                ? "Full cycle"
-                : `${health.forecast.runwayDays} days left`}
+                ? t(lang, "insights.fullCycle")
+                : `${health.forecast.runwayDays} ${t(lang, "insights.daysLeft")}`}
             </p>
           </div>
         </div>
@@ -315,9 +321,11 @@ export function InsightsView({
         <Card className="space-y-3 p-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-foreground">
-              Daily Limit Guardrails
+              {t(lang, "insights.dailyGuardrails")}
             </h2>
-            <span className="text-[11px] text-muted">Per-bucket caps</span>
+            <span className="text-[11px] text-muted">
+              {t(lang, "insights.perBucketCaps")}
+            </span>
           </div>
 
           <div className="space-y-2.5">
@@ -384,14 +392,14 @@ export function InsightsView({
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
-            Spending Breakdown
+            {t(lang, "insights.breakdown")}
           </h2>
-          <span className="text-[11px] text-muted">Tap slice to inspect</span>
+          <span className="text-[11px] text-muted">{t(lang, "insights.tapSlice")}</span>
         </div>
 
         {donut.slices.length === 0 ? (
-          <p className="py-8 text-center text-xs text-muted">
-            Log expenses this cycle to view your spending distribution.
+          <p className="px-4 py-8 text-center text-xs text-muted">
+            {t(lang, "home.noTransactions")}
           </p>
         ) : (
           <DonutChart
@@ -406,7 +414,7 @@ export function InsightsView({
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
-            Weekday vs. Weekend Habit
+            {t(lang, "insights.weekdayHabit")}
           </h2>
           {health.weekdayProfile.weekendMultiplier > 0 && (
             <span className="text-[11px] font-semibold text-muted tabular-nums">
@@ -443,13 +451,13 @@ export function InsightsView({
 
         <div className="flex items-center justify-between border-t border-border pt-2.5 text-xs tabular-nums">
           <span className="text-muted">
-            Weekday avg:{" "}
+            {t(lang, "insights.weekdayAvg")}{" "}
             <strong className="text-foreground">
               {formatIDR(health.weekdayProfile.weekdayAvg, { compact: true, masked })}
             </strong>
           </span>
           <span className="text-muted">
-            Weekend avg:{" "}
+            {t(lang, "insights.weekendAvg")}{" "}
             <strong className="text-warning">
               {formatIDR(health.weekdayProfile.weekendAvg, { compact: true, masked })}
             </strong>
@@ -461,28 +469,28 @@ export function InsightsView({
       <Card className="space-y-4 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
-            Sub-Bucket Leaderboard & Ticket Size
+            {t(lang, "insights.leaderboard")}
           </h2>
           <span className="text-[11px] text-muted tabular-nums">
-            {health.txMetrics.txCount} expenses
+            {health.txMetrics.txCount}x
           </span>
         </div>
 
         <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
           <div className="rounded-2xl border border-border bg-surface-high p-2.5">
-            <p className="text-[11px] text-muted">Avg Spend</p>
+            <p className="text-[11px] text-muted">{t(lang, "insights.avgSpend")}</p>
             <p className="mt-0.5 font-semibold text-foreground">
               {formatIDR(health.txMetrics.avgTicket, { compact: true, masked })}
             </p>
           </div>
           <div className="rounded-2xl border border-border bg-surface-high p-2.5">
-            <p className="text-[11px] text-muted">Median</p>
+            <p className="text-[11px] text-muted">{t(lang, "insights.median")}</p>
             <p className="mt-0.5 font-semibold text-foreground">
               {formatIDR(health.txMetrics.medianTicket, { compact: true, masked })}
             </p>
           </div>
           <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
-            <p className="text-[11px] text-muted">Frequency</p>
+            <p className="text-[11px] text-muted">{t(lang, "insights.frequency")}</p>
             <p className="mt-0.5 font-semibold text-foreground">
               {health.txMetrics.txPerWeek}/wk
             </p>
@@ -522,7 +530,7 @@ export function InsightsView({
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
-            Daily Spending Heatmap
+            {t(lang, "insights.heatmap")}
           </h2>
           <Icon name="calendar_month" size={18} className="text-muted" />
         </div>
@@ -537,10 +545,10 @@ export function InsightsView({
       <Card className="space-y-4 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
-            Bucket Burn-Rate Pace
+            {t(lang, "insights.burnRatePace")}
           </h2>
           <span className="text-[11px] text-muted">
-            vs {Math.round(summary.cycle.progressPct)}% time
+            vs {Math.round(summary.cycle.progressPct)}% {t(lang, "home.cycleElapsed")}
           </span>
         </div>
 
@@ -550,7 +558,7 @@ export function InsightsView({
             const ahead = stat.burnRateDelta > 5;
             const paceLabel =
               stat.status === "over"
-                ? "Over budget"
+                ? t(lang, "insights.overBudget")
                 : ahead
                   ? `+${stat.burnRateDelta}% fast`
                   : `${stat.burnRateDelta}% pace`;
@@ -582,7 +590,6 @@ export function InsightsView({
                 </div>
                 <ProgressBar
                   valuePct={stat.spentPct}
-                  pacePct={summary.cycle.progressPct}
                   barClassName={
                     stat.status === "over"
                       ? "bg-danger"

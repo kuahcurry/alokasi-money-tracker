@@ -42,6 +42,7 @@ import {
 } from "@/lib/analytics";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
+import { t } from "@/lib/i18n";
 import { BUCKET_COLOR_LIST, BUCKET_COLOR_TOKENS, type BucketColorKey } from "@/lib/tokens";
 import { cn, formatShortDate, getTodayISO } from "@/lib/utils";
 
@@ -84,6 +85,7 @@ export function PlanView({
   onNotify,
 }: PlanViewProps) {
   const masked = settings.privacyBlur;
+  const lang = settings.language;
   const [subTab, setSubTab] = useState<"goals" | "cooldown" | "ious" | "recurring">(
     initialSubTab
   );
@@ -305,10 +307,10 @@ export function PlanView({
       <header className="flex items-center justify-between gap-2 pt-1">
         <div>
           <h1 className="text-xl font-bold tracking-tight text-foreground">
-            Discipline &amp; Plan
+            {t(lang, "plan.title")}
           </h1>
           <p className="text-xs text-muted">
-            Goals, impulse cooldown, IOUs &amp; recurring bills
+            {t(lang, "plan.subtitle")}
           </p>
         </div>
         <PageHelpButton page="plan" />
@@ -319,7 +321,7 @@ export function PlanView({
         <div className="flex items-center gap-4">
           <div>
             <p className="text-[11px] font-medium uppercase tracking-wider text-muted">
-              Pace Streak
+              {t(lang, "plan.paceStreak")}
             </p>
             <p className="mt-0.5 text-lg font-bold text-primary tabular-nums">
               {streaks.underBudgetStreak}d
@@ -328,7 +330,7 @@ export function PlanView({
           <div className="h-8 w-px bg-border" />
           <div>
             <p className="text-[11px] font-medium uppercase tracking-wider text-muted">
-              No-Spend
+              {t(lang, "plan.noSpend")}
             </p>
             <p className="mt-0.5 text-lg font-bold text-foreground tabular-nums">
               {streaks.noSpendCountThisCycle}d
@@ -346,7 +348,11 @@ export function PlanView({
             size={16}
             filled={streaks.isTodayNoSpend}
           />
-          <span>{streaks.isTodayNoSpend ? "No-Spend Today" : "Mark No-Spend"}</span>
+          <span>
+            {streaks.isTodayNoSpend
+              ? t(lang, "plan.noSpendToday")
+              : t(lang, "plan.markNoSpend")}
+          </span>
         </Button>
       </Card>
 
@@ -359,15 +365,15 @@ export function PlanView({
       >
         <Tabs.List className="grid grid-cols-4 gap-1 rounded-2xl border border-border bg-surface p-1">
           {[
-            { id: "goals", label: "Goals" },
-            { id: "cooldown", label: "Wishlist" },
-            { id: "ious", label: "IOUs" },
+            { id: "goals", label: t(lang, "plan.tabGoals") },
+            { id: "cooldown", label: t(lang, "plan.tabWishlist") },
+            { id: "ious", label: t(lang, "plan.tabIous") },
             {
               id: "recurring",
               label:
                 dueRecurringRules.length > 0
-                  ? `Bills (${dueRecurringRules.length})`
-                  : "Bills",
+                  ? `${t(lang, "plan.tabBills")} (${dueRecurringRules.length})`
+                  : t(lang, "plan.tabBills"),
             },
           ].map((item) => (
             <Tabs.Trigger
@@ -384,17 +390,17 @@ export function PlanView({
         <Tabs.Content value="goals" className="space-y-3 outline-none">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Sinking Funds & Goals
+              {t(lang, "plan.goalsHeader")}
             </span>
             <Button variant="tonal" size="sm" onClick={() => openGoalEditor()}>
               <Icon name="add" size={16} />
-              <span>New Goal</span>
+              <span>{t(lang, "plan.newGoal")}</span>
             </Button>
           </div>
 
           {savingsGoals.length === 0 ? (
-            <Card className="py-10 text-center text-xs text-muted">
-              Create a savings goal (e.g., Emergency Fund, New Phone, Travel).
+            <Card className="px-6 py-10 text-center text-xs leading-relaxed text-muted">
+              {t(lang, "plan.goalsEmpty")}
             </Card>
           ) : (
             <div className="space-y-2.5">
@@ -426,7 +432,7 @@ export function PlanView({
                         }}
                       >
                         <Icon name="add" size={15} />
-                        <span>Fund</span>
+                        <span>{t(lang, "plan.fund")}</span>
                       </Button>
                     </div>
 
@@ -457,7 +463,7 @@ export function PlanView({
           <div className="flex items-center justify-between">
             <div>
               <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-                Cooldown Queue
+                {t(lang, "plan.wishlistHeader")}
               </span>
               {skippedTotal > 0 && (
                 <p className="text-[11px] font-medium text-primary tabular-nums">
@@ -467,13 +473,13 @@ export function PlanView({
             </div>
             <Button variant="tonal" size="sm" onClick={() => setWishSheetOpen(true)}>
               <Icon name="hourglass_top" size={16} />
-              <span>Park Item</span>
+              <span>{t(lang, "plan.parkItem")}</span>
             </Button>
           </div>
 
           {wishlistItems.filter((w) => w.status === "cooling").length === 0 ? (
-            <Card className="py-10 text-center text-xs text-muted">
-              Park an impulse purchase here for 24h-7d before spending.
+            <Card className="px-6 py-10 text-center text-xs leading-relaxed text-muted">
+              {t(lang, "plan.wishlistEmpty")}
             </Card>
           ) : (
             <div className="space-y-2.5">
@@ -507,7 +513,7 @@ export function PlanView({
                               : "border-warning/30 bg-warning/15 text-warning"
                           )}
                         >
-                          {unlocked ? "Unlocked" : `${hoursLeft}h left`}
+                          {unlocked ? t(lang, "plan.unlocked") : `${hoursLeft}h left`}
                         </span>
                       </div>
 
@@ -522,7 +528,7 @@ export function PlanView({
                             onNotify(`Skipped ${item.name} and saved!`);
                           }}
                         >
-                          <span>Skip &amp; Save</span>
+                          <span>{t(lang, "plan.skipSave")}</span>
                         </Button>
                         <Button
                           variant="primary"
@@ -539,7 +545,9 @@ export function PlanView({
                             onNotify(`Logged purchase: ${item.name}`);
                           }}
                         >
-                          <span>{unlocked ? "Buy & Log" : "Cooling"}</span>
+                          <span>
+                            {unlocked ? t(lang, "plan.buyLog") : t(lang, "plan.cooling")}
+                          </span>
                         </Button>
                         <button
                           type="button"
@@ -571,14 +579,14 @@ export function PlanView({
         {/* D5: IOU / Split-Bill Tracker */}
         <Tabs.Content value="ious" className="space-y-3 outline-none">
           <div className="grid grid-cols-2 gap-2.5">
-            <Card className="p-3.5">
-              <p className="text-[11px] text-muted">Owed to Me</p>
+            <Card className="p-4">
+              <p className="text-[11px] text-muted">{t(lang, "plan.owedToMe")}</p>
               <p className="mt-0.5 text-base font-bold text-primary tabular-nums">
                 {formatIDR(iouTotals.owedToMe, { compact: true, masked })}
               </p>
             </Card>
-            <Card className="p-3.5 text-right">
-              <p className="text-[11px] text-muted">I Owe</p>
+            <Card className="p-4 text-right">
+              <p className="text-[11px] text-muted">{t(lang, "plan.iOwe")}</p>
               <p className="mt-0.5 text-base font-bold text-warning tabular-nums">
                 {formatIDR(iouTotals.iOwe, { compact: true, masked })}
               </p>
@@ -587,17 +595,17 @@ export function PlanView({
 
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-              IOU Ledger
+              {t(lang, "plan.iouLedger")}
             </span>
             <Button variant="tonal" size="sm" onClick={() => setIouSheetOpen(true)}>
               <Icon name="add" size={16} />
-              <span>Add IOU</span>
+              <span>{t(lang, "plan.addIou")}</span>
             </Button>
           </div>
 
           {ious.length === 0 ? (
-            <Card className="py-10 text-center text-xs text-muted">
-              Track split bills or money lent to friends without skewing bucket stats.
+            <Card className="px-6 py-10 text-center text-xs leading-relaxed text-muted">
+              {t(lang, "plan.iousEmpty")}
             </Card>
           ) : (
             <div className="space-y-2">
@@ -605,7 +613,7 @@ export function PlanView({
                 <Card
                   key={item.id}
                   className={cn(
-                    "flex items-center justify-between gap-2 p-3.5",
+                    "flex items-center justify-between gap-2 p-4",
                     item.status === "settled" && "opacity-55"
                   )}
                 >
@@ -614,8 +622,10 @@ export function PlanView({
                       {item.person}
                     </p>
                     <p className="truncate text-xs text-muted tabular-nums">
-                      {item.direction === "owed_to_me" ? "Owes you" : "You owe"} ·{" "}
-                      {formatIDR(item.amount, { masked })} ·{" "}
+                      {item.direction === "owed_to_me"
+                        ? t(lang, "plan.owesYou")
+                        : t(lang, "plan.youOwe")}{" "}
+                      · {formatIDR(item.amount, { masked })} ·{" "}
                       {formatShortDate(item.date)}
                     </p>
                   </div>
@@ -628,7 +638,11 @@ export function PlanView({
                         void triggerHaptic("success");
                       }}
                     >
-                      <span>{item.status === "settled" ? "Settled" : "Settle"}</span>
+                      <span>
+                        {item.status === "settled"
+                          ? t(lang, "plan.settled")
+                          : t(lang, "plan.settle")}
+                      </span>
                     </Button>
                     <button
                       type="button"
@@ -660,17 +674,17 @@ export function PlanView({
         <Tabs.Content value="recurring" className="space-y-3 outline-none">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Scheduled Expenses
+              {t(lang, "plan.billsHeader")}
             </span>
             <Button variant="tonal" size="sm" onClick={() => openRecEditor()}>
               <Icon name="add" size={16} />
-              <span>Add Bill</span>
+              <span>{t(lang, "plan.addBill")}</span>
             </Button>
           </div>
 
           {recurringRules.length === 0 ? (
-            <Card className="py-10 text-center text-xs text-muted">
-              Add recurring bills or subscriptions for 1-tap logging on their due date.
+            <Card className="px-6 py-10 text-center text-xs leading-relaxed text-muted">
+              {t(lang, "plan.billsEmpty")}
             </Card>
           ) : (
             <div className="space-y-2.5">
@@ -678,7 +692,7 @@ export function PlanView({
                 const isDue = dueIds.has(rule.id);
                 const bucketName = bucketMap.get(rule.bucketId)?.name ?? "Bucket";
                 return (
-                  <Card key={rule.id} className="flex items-center justify-between gap-2 p-3.5">
+                  <Card key={rule.id} className="flex items-center justify-between gap-2 p-4">
                     <button
                       type="button"
                       onClick={() => openRecEditor(rule)}
@@ -690,7 +704,7 @@ export function PlanView({
                         </span>
                         {isDue && (
                           <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning">
-                            Due
+                            {t(lang, "plan.due")}
                           </span>
                         )}
                       </div>
@@ -715,7 +729,7 @@ export function PlanView({
                             onNotify(`Logged ${rule.name}`);
                           }}
                         >
-                          <span>Log</span>
+                          <span>{t(lang, "plan.log")}</span>
                         </Button>
                       ) : (
                         <button
@@ -728,7 +742,7 @@ export function PlanView({
                               : "bg-surface-high text-muted"
                           )}
                         >
-                          {rule.active ? "Active" : "Paused"}
+                          {rule.active ? t(lang, "plan.active") : t(lang, "plan.paused")}
                         </button>
                       )}
                       <button
