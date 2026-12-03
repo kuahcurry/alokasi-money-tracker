@@ -335,6 +335,22 @@
   animation: fadeIn 150ms ease-out forwards;
 }
 
+@keyframes popOriginTop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -4px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-pop-origin {
+  transform-origin: top center;
+  animation: popOriginTop 150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sheet-overlay[data-state="open"],
   .sheet-overlay[data-state="closed"],
@@ -342,7 +358,8 @@
   .sheet-content[data-state="closed"],
   .celebration-spark,
   .animate-tab-in,
-  .animate-fade-in {
+  .animate-fade-in,
+  .animate-pop-origin {
     animation: none;
   }
 }

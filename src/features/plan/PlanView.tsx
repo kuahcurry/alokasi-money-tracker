@@ -8,6 +8,7 @@ import { NumericInput } from "@/components/ui/NumericInput";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
+import { SlidingSegmentedControl } from "@/components/ui/SlidingSegmentedControl";
 import {
   addWishlistItem,
   contributeToGoal,
@@ -59,6 +60,7 @@ interface PlanViewProps {
   ious: IOURecord[];
   noSpendDays: NoSpendDay[];
   initialSubTab?: "goals" | "cooldown" | "ious" | "recurring";
+  onOpenAffordability?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -82,6 +84,7 @@ export function PlanView({
   ious,
   noSpendDays,
   initialSubTab = "goals",
+  onOpenAffordability,
   onNotify,
 }: PlanViewProps) {
   const masked = settings.privacyBlur;
@@ -363,8 +366,11 @@ export function PlanView({
         }
         className="space-y-4"
       >
-        <Tabs.List className="grid grid-cols-4 gap-1 rounded-2xl border border-border bg-surface p-1">
-          {[
+        <SlidingSegmentedControl
+          value={subTab}
+          onChange={setSubTab}
+          className="bg-surface"
+          options={[
             { id: "goals", label: t(lang, "plan.tabGoals") },
             { id: "cooldown", label: t(lang, "plan.tabWishlist") },
             { id: "ious", label: t(lang, "plan.tabIous") },
@@ -375,16 +381,8 @@ export function PlanView({
                   ? `${t(lang, "plan.tabBills")} (${dueRecurringRules.length})`
                   : t(lang, "plan.tabBills"),
             },
-          ].map((item) => (
-            <Tabs.Trigger
-              key={item.id}
-              value={item.id}
-              className="rounded-xl py-2 text-xs font-semibold text-muted transition-colors data-[state=active]:bg-surface-high data-[state=active]:text-foreground cursor-pointer"
-            >
-              {item.label}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
+          ]}
+        />
 
         {/* D2: Savings Goals */}
         <Tabs.Content value="goals" className="space-y-3 outline-none">
@@ -471,10 +469,18 @@ export function PlanView({
                 </p>
               )}
             </div>
-            <Button variant="tonal" size="sm" onClick={() => setWishSheetOpen(true)}>
-              <Icon name="hourglass_top" size={16} />
-              <span>{t(lang, "plan.parkItem")}</span>
-            </Button>
+            <div className="flex items-center gap-1.5">
+              {onOpenAffordability && (
+                <Button variant="outline" size="sm" onClick={onOpenAffordability}>
+                  <Icon name="shopping_bag" size={15} />
+                  <span>{t(lang, "tools.affordCheck")}</span>
+                </Button>
+              )}
+              <Button variant="tonal" size="sm" onClick={() => setWishSheetOpen(true)}>
+                <Icon name="hourglass_top" size={16} />
+                <span>{t(lang, "plan.parkItem")}</span>
+              </Button>
+            </div>
           </div>
 
           {wishlistItems.filter((w) => w.status === "cooling").length === 0 ? (

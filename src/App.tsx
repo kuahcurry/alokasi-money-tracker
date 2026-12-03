@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { CelebrationBurst } from "@/components/ui/CelebrationBurst";
@@ -7,6 +7,7 @@ import { Icon } from "@/components/ui/Icon";
 import type { Transaction } from "@/db/types";
 import { ActivityView } from "@/features/activity/ActivityView";
 import { BucketsView } from "@/features/buckets/BucketsView";
+import { CycleRecapSheet } from "@/features/dashboard/CycleRecapSheet";
 import { DashboardView } from "@/features/dashboard/DashboardView";
 import { InsightsView } from "@/features/insights/InsightsView";
 import { LockScreen } from "@/features/lock/LockScreen";
@@ -14,8 +15,12 @@ import { OnboardingView } from "@/features/onboarding/OnboardingView";
 import { PlanView } from "@/features/plan/PlanView";
 import { QuickAddSheet } from "@/features/quick-add/QuickAddSheet";
 import { SettingsView } from "@/features/settings/SettingsView";
+import { AffordabilitySheet } from "@/features/tools/AffordabilitySheet";
+import { CalculatorSheet } from "@/features/tools/CalculatorSheet";
 import { useAlokasiData } from "@/hooks/useAlokasiData";
+import { computeCycleSummary } from "@/lib/allocator";
 import { runGistAutoSyncNow } from "@/lib/autoSync";
+import { getCycleWindow } from "@/lib/cycle";
 import { setFeedbackPrefs, triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
 import {
@@ -75,14 +80,22 @@ export default function App() {
   const [quickAddBucketId, setQuickAddBucketId] = useState<string | undefined>(
     undefined
   );
+  const [quickAddAmount, setQuickAddAmount] = useState<number | undefined>(
+    undefined
+  );
+  const [quickAddNote, setQuickAddNote] = useState<string | undefined>(undefined);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [pendingSharedReceipt, setPendingSharedReceipt] =
     useState<SharedReceiptPayload | null>(null);
+  const [calcOpen, setCalcOpen] = useState(false);
+  const [affordOpen, setAffordOpen] = useState(false);
+  const [recapOpen, setRecapOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [celebrationKey, setCelebrationKey] = useState(0);
   const [locked, setLocked] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<ApkUpdateInfo | null>(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const scrollShellRef = useRef<HTMLDivElement | null>(null);
   const initialLockCheckedRef = useRef(false);
   const hiddenAtRef = useRef<number | null>(null);
   const historyStackRef = useRef<NavTab[]>(["home"]);
@@ -245,12 +258,18 @@ export default function App() {
     if (opts?.planSubTab) {
       setPlanSubTab(opts.planSubTab);
     }
+    if (tab === activeTab && !opts?.planSubTab) {
+      void triggerHaptic("light");
+      scrollShellRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
     if (tab !== activeTab) {
       void triggerHaptic("light");
       const stack = historyStackRef.current;
       if (stack[stack.length - 1] !== tab) {
         historyStackRef.current = [...stack.slice(-9), tab];
       }
+      scrollShellRef.current?.scrollTo({ top: 0 });
     }
     setActiveTab(tab);
   };
@@ -306,13 +325,52 @@ export default function App() {
   const openQuickAdd = (opts?: {
     tab?: "expense" | "income" | "transfer";
     bucketId?: string;
+    amount?: number;
+    note?: string;
     tx?: Transaction;
   }) => {
     setQuickAddTab(opts?.tab ?? "expense");
     setQuickAddBucketId(opts?.bucketId);
+    setQuickAddAmount(opts?.amount);
+    setQuickAddNote(opts?.note);
     setEditingTx(opts?.tx ?? null);
     setQuickAddOpen(true);
   };
+
+  const prevCycleSummary = useMemo(() => {
+    if (!settings || !cycleWindow) return null;
+    const prevDate = new Date(`${cycleWindow.startDate}T00:00:00`);
+    prevDate.setDate(prevDate.getDate() - 1);
+    const prevWindow = getCycleWindow(
+      prevDate,
+      settings.cycleType,
+      settings.paydayDay
+    );
+    const prevTxs = allTransactions.filter(
+      (tx) =>
+        tx.cycleKey === prevWindow.cycleKey ||
+        (tx.date >= prevWindow.startDate && tx.date <= prevWindow.endDate)
+    );
+    if (prevTxs.length === 0) return null;
+    return computeCycleSummary({
+      settings,
+      cycle: prevWindow,
+      buckets,
+      subBuckets,
+      fixedCosts,
+      wallets,
+      cycleTransactions: prevTxs,
+      allTransactions,
+    });
+  }, [
+    settings,
+    cycleWindow,
+    buckets,
+    subBuckets,
+    fixedCosts,
+    wallets,
+    allTransactions,
+  ]);
 
   if (!ready || !settings || !cycleWindow || !summary) {
     return (
@@ -354,10 +412,17 @@ export default function App() {
 
   const visibleDueBills =
     settings.billReminderEnabled === false ? [] : dueRecurringRules;
+  const showCycleRecapBanner = Boolean(
+    prevCycleSummary && settings.lastActiveCycleKey !== cycleWindow.cycleKey
+  );
+  const activePrimaryIndex = NAV_ITEMS.findIndex((item) => item.id === activeTab);
 
   return (
     <div className="relative mx-auto h-dvh w-full max-w-md overflow-hidden bg-canvas text-foreground">
-      <ElasticScrollContainer className="app-scroll-shell">
+      <ElasticScrollContainer
+        scrollRef={scrollShellRef}
+        className="app-scroll-shell"
+      >
         <main className="safe-top-pad px-4 pb-36">
           {availableUpdate?.hasUpdate &&
             !updateBannerDismissed &&
@@ -401,6 +466,10 @@ export default function App() {
               allTransactions={allTransactions}
               noSpendDays={noSpendDays}
               dueRecurringRules={visibleDueBills}
+              showCycleRecapBanner={showCycleRecapBanner}
+              onOpenCycleRecap={() => setRecapOpen(true)}
+              onOpenCalculator={() => setCalcOpen(true)}
+              onOpenAffordability={() => setAffordOpen(true)}
               onOpenQuickAdd={openQuickAdd}
               onNavigateTab={navigateTab}
               onNotify={setToast}
@@ -416,6 +485,7 @@ export default function App() {
               subBuckets={subBuckets}
               fixedCosts={fixedCosts}
               wallets={wallets}
+              onOpenCycleRecap={prevCycleSummary ? () => setRecapOpen(true) : undefined}
               onNotify={setToast}
             />
           )}
@@ -429,6 +499,8 @@ export default function App() {
               wallets={wallets}
               allTransactions={allTransactions}
               onEditTransaction={(tx) => openQuickAdd({ tx })}
+              onNotify={setToast}
+              onCelebrate={() => setCelebrationKey((k) => k + 1)}
             />
           )}
 
@@ -458,6 +530,7 @@ export default function App() {
               ious={ious}
               noSpendDays={noSpendDays}
               initialSubTab={planSubTab}
+              onOpenAffordability={() => setAffordOpen(true)}
               onNotify={setToast}
             />
           )}
@@ -513,7 +586,23 @@ export default function App() {
         aria-label="Primary navigation"
         className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-[calc(28rem-1.5rem)] rounded-[28px] glass-dock px-1.5 py-1.5"
       >
-        <div className="grid grid-cols-5 px-2 py-1.5">
+        <div className="relative grid grid-cols-5 px-2 py-1.5">
+          {activePrimaryIndex >= 0 && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-1.5 left-2 right-2"
+            >
+              <div
+                className="flex h-full w-1/5 flex-col items-center justify-center gap-0.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none will-change-transform"
+                style={{
+                  transform: `translate3d(${activePrimaryIndex * 100}%, 0, 0)`,
+                }}
+              >
+                <span className="h-7 w-12 rounded-full bg-primary/18" />
+                <span className="text-[11px] opacity-0 select-none">.</span>
+              </div>
+            </div>
+          )}
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -521,12 +610,12 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigateTab(item.id)}
-                className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl cursor-pointer"
+                className="relative z-10 flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl cursor-pointer"
               >
                 <span
                   className={cn(
                     "relative flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-150",
-                    active ? "bg-primary/18 text-primary" : "text-muted"
+                    active ? "text-primary" : "text-muted"
                   )}
                 >
                   <Icon name={item.icon} size={20} filled={active} />
@@ -562,6 +651,8 @@ export default function App() {
         onOpenChange={setQuickAddOpen}
         initialTab={quickAddTab}
         initialBucketId={quickAddBucketId}
+        initialAmount={quickAddAmount}
+        initialNote={quickAddNote}
         editingTx={editingTx}
         sharedReceipt={pendingSharedReceipt}
         onConsumeSharedReceipt={() => setPendingSharedReceipt(null)}
@@ -572,8 +663,10 @@ export default function App() {
         wallets={wallets}
         templates={templates}
         merchantRules={merchantRules}
+        savingsGoals={savingsGoals}
         summary={summary}
         masked={settings.privacyBlur}
+        onOpenCalculator={() => setCalcOpen(true)}
         onSaved={(msg) => {
           setToast(msg);
           if (
@@ -582,6 +675,47 @@ export default function App() {
           ) {
             setCelebrationKey((k) => k + 1);
           }
+        }}
+      />
+
+      <CalculatorSheet
+        open={calcOpen}
+        onOpenChange={setCalcOpen}
+        summary={summary}
+        language={settings.language}
+        onSendToQuickLog={(amount, note) =>
+          openQuickAdd({
+            tab: "expense",
+            bucketId: quickAddBucketId,
+            amount,
+            note,
+          })
+        }
+      />
+
+      <AffordabilitySheet
+        open={affordOpen}
+        onOpenChange={setAffordOpen}
+        summary={summary}
+        masked={settings.privacyBlur}
+        language={settings.language}
+        onNotify={setToast}
+        onBuyNow={({ bucketId, amount, note }) =>
+          openQuickAdd({ tab: "expense", bucketId, amount, note })
+        }
+      />
+
+      <CycleRecapSheet
+        open={recapOpen}
+        onOpenChange={setRecapOpen}
+        prevSummary={prevCycleSummary}
+        currentCycleKey={cycleWindow.cycleKey}
+        savingsGoals={savingsGoals}
+        masked={settings.privacyBlur}
+        language={settings.language}
+        onCompleted={(msg, celebrate) => {
+          setToast(msg);
+          if (celebrate) setCelebrationKey((k) => k + 1);
         }}
       />
     </div>

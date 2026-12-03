@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as Slider from "@radix-ui/react-slider";
 import * as Switch from "@radix-ui/react-switch";
 import { Button } from "@/components/ui/Button";
@@ -12,6 +12,7 @@ import {
 import { NumericInput } from "@/components/ui/NumericInput";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { Sheet } from "@/components/ui/Sheet";
+import { SlidingSegmentedControl } from "@/components/ui/SlidingSegmentedControl";
 import {
   applyCycleRollover,
   archiveBucket,
@@ -58,6 +59,7 @@ interface BucketsViewProps {
   subBuckets: SubBucket[];
   fixedCosts: FixedCost[];
   wallets: Wallet[];
+  onOpenCycleRecap?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -99,10 +101,12 @@ export function BucketsView({
   subBuckets,
   fixedCosts,
   wallets,
+  onOpenCycleRecap,
   onNotify,
 }: BucketsViewProps) {
   const masked = settings.privacyBlur;
   const lang = settings.language;
+  const sliderDetentsRef = useRef<Record<string, number>>({});
 
   const [draftPcts, setDraftPcts] = useState<Record<string, number>>({});
   const [splitInputMode, setSplitInputMode] = useState<"percent" | "nominal">("percent");
@@ -453,32 +457,17 @@ export function BucketsView({
                 {t(lang, "buckets.autoBalance")}
               </button>
             )}
-            <div className="inline-flex rounded-full border border-border bg-surface-high p-0.5 text-[11px] font-medium">
-              <button
-                type="button"
-                onClick={() => handleSwitchSplitMode("percent")}
-                className={cn(
-                  "rounded-full px-2.5 py-1 transition-colors cursor-pointer",
-                  splitInputMode === "percent"
-                    ? "bg-primary text-on-primary font-semibold"
-                    : "text-muted hover:text-foreground"
-                )}
-              >
-                {t(lang, "buckets.byPercent")}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSwitchSplitMode("nominal")}
-                className={cn(
-                  "rounded-full px-2.5 py-1 transition-colors cursor-pointer",
-                  splitInputMode === "nominal"
-                    ? "bg-primary text-on-primary font-semibold"
-                    : "text-muted hover:text-foreground"
-                )}
-              >
-                {t(lang, "buckets.nominal")}
-              </button>
-            </div>
+            <SlidingSegmentedControl
+              value={splitInputMode}
+              onChange={handleSwitchSplitMode}
+              variant="primary"
+              size="sm"
+              className="w-[136px] rounded-full"
+              options={[
+                { id: "percent", label: t(lang, "buckets.byPercent") },
+                { id: "nominal", label: t(lang, "buckets.nominal") },
+              ]}
+            />
           </div>
         </div>
 
@@ -626,9 +615,16 @@ export function BucketsView({
                     max={100}
                     step={1}
                     value={[Math.round(pct)]}
-                    onValueChange={([val]) =>
-                      setDraftPcts((prev) => ({ ...prev, [bucket.id]: val }))
-                    }
+                    onValueChange={([val]) => {
+                      if (
+                        sliderDetentsRef.current[bucket.id] !== undefined &&
+                        sliderDetentsRef.current[bucket.id] !== val
+                      ) {
+                        void triggerHaptic("light");
+                      }
+                      sliderDetentsRef.current[bucket.id] = val;
+                      setDraftPcts((prev) => ({ ...prev, [bucket.id]: val }));
+                    }}
                   >
                     <Slider.Track className="relative h-1.5 w-full grow overflow-hidden rounded-full bg-surface-highest">
                       <Slider.Range className={cn("absolute h-full rounded-full", token.bgSolid)} />
@@ -820,7 +816,7 @@ export function BucketsView({
 
       {/* Cycle Rollover Action Card */}
       <Card tone="low" className="flex items-center justify-between gap-3 p-4">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-sm font-semibold text-foreground">
             {t(lang, "buckets.rolloverTitle")}
           </h2>
@@ -828,9 +824,16 @@ export function BucketsView({
             {t(lang, "buckets.rolloverDesc")}
           </p>
         </div>
-        <Button variant="tonal" size="sm" onClick={() => setRolloverOpen(true)}>
-          <span>Preview</span>
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onOpenCycleRecap && (
+            <Button variant="primary" size="sm" onClick={onOpenCycleRecap}>
+              <span>{t(lang, "tools.cycleRecap")}</span>
+            </Button>
+          )}
+          <Button variant="tonal" size="sm" onClick={() => setRolloverOpen(true)}>
+            <span>Preview</span>
+          </Button>
+        </div>
       </Card>
 
       {/* Bucket Editor Sheet */}

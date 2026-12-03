@@ -9,7 +9,9 @@ import {
   inferIconCategoryFromName,
 } from "@/components/ui/IconPicker";
 import { Sheet } from "@/components/ui/Sheet";
+import { SlidingSegmentedControl } from "@/components/ui/SlidingSegmentedControl";
 import {
+  contributeToGoal,
   deleteTemplate,
   deleteTransaction,
   learnMerchantRule,
@@ -25,6 +27,7 @@ import type {
   FXCurrency,
   MerchantRule,
   QuickTemplate,
+  SavingsGoal,
   SubBucket,
   Transaction,
   TransactionType,
@@ -54,6 +57,8 @@ interface QuickAddSheetProps {
   onOpenChange: (open: boolean) => void;
   initialTab?: "expense" | "income" | "transfer";
   initialBucketId?: string;
+  initialAmount?: number;
+  initialNote?: string;
   editingTx?: Transaction | null;
   sharedReceipt?: SharedReceiptPayload | null;
   onConsumeSharedReceipt?: () => void;
@@ -64,8 +69,10 @@ interface QuickAddSheetProps {
   wallets: Wallet[];
   templates: QuickTemplate[];
   merchantRules: MerchantRule[];
+  savingsGoals?: SavingsGoal[];
   summary: CycleSummary;
   masked: boolean;
+  onOpenCalculator?: () => void;
   onSaved: (msg: string) => void;
 }
 
@@ -101,6 +108,8 @@ function QuickAddSheetInner({
   onOpenChange,
   initialTab = "expense",
   initialBucketId,
+  initialAmount,
+  initialNote,
   editingTx,
   sharedReceipt,
   onConsumeSharedReceipt,
@@ -111,13 +120,16 @@ function QuickAddSheetInner({
   wallets,
   templates,
   merchantRules,
+  savingsGoals = [],
   summary,
   masked,
+  onOpenCalculator,
   onSaved,
 }: QuickAddSheetProps) {
   const receiptInputRef = useRef<HTMLInputElement>(null);
   const processedSharedAtRef = useRef<number | null>(null);
   const lang = settings.language;
+  const [linkedGoalId, setLinkedGoalId] = useState("");
 
   const [tab, setTab] = useState<"expense" | "income" | "transfer">(initialTab);
   const [expr, setExpr] = useState("");
@@ -253,8 +265,9 @@ function QuickAddSheetInner({
     }
 
     setTab(initialTab);
-    setExpr("");
-    setNote("");
+    setExpr(initialAmount && initialAmount > 0 ? String(initialAmount) : "");
+    setNote(initialNote ?? "");
+    setLinkedGoalId("");
     setTags([]);
     setTagDraft("");
     setReceiptImage(undefined);
@@ -275,7 +288,16 @@ function QuickAddSheetInner({
       activeBuckets.find((b) => b.id !== defaultBucket)?.id ?? defaultBucket
     );
     setToWalletId(wallets[1]?.id ?? wallets[0]?.id ?? "");
-  }, [open, editingTx, initialTab, initialBucketId, activeBuckets, wallets]);
+  }, [
+    open,
+    editingTx,
+    initialTab,
+    initialBucketId,
+    initialAmount,
+    initialNote,
+    activeBuckets,
+    wallets,
+  ]);
 
   const parsedAmount = useMemo(() => {
     if (fxCurrency !== "IDR") {
@@ -729,15 +751,28 @@ function QuickAddSheetInner({
         });
       }
 
+      const selectedBucketObj = activeBuckets.find((b) => b.id === bucketId);
+      const didContributeGoal =
+        type === "expense" &&
+        !editingTx &&
+        !splitMode &&
+        Boolean(selectedBucketObj?.isSavingsBucket) &&
+        Boolean(linkedGoalId);
+      if (didContributeGoal) {
+        await contributeToGoal(linkedGoalId, savedAmount);
+      }
+
       void triggerHaptic("success");
       scheduleGistAutoSync();
       onOpenChange(false);
       onSaved(
         isPatunganExpense
           ? `Logged your ${formatIDR(savedAmount, { compact: true })} share + IOU`
-          : editingTx
-            ? "Transaction updated"
-            : "Transaction saved"
+          : didContributeGoal
+            ? `Saved ${formatIDR(savedAmount, { compact: true })} & credited goal`
+            : editingTx
+              ? "Transaction updated"
+              : "Transaction saved"
       );
     } finally {
       setSaving(false);
@@ -759,16 +794,31 @@ function QuickAddSheetInner({
         onOpenChange={onOpenChange}
         title={editingTx ? t(lang, "quickAdd.editTitle") : t(lang, "quickAdd.title")}
         headerRight={
-          editingTx ? (
-            <button
-              type="button"
-              aria-label="Delete transaction"
-              onClick={() => setDeleteTxConfirmOpen(true)}
-              className="inline-flex size-9 items-center justify-center rounded-full text-danger hover:bg-danger/15 cursor-pointer"
-            >
-              <Icon name="delete" size={20} />
-            </button>
-          ) : undefined
+          <div className="flex items-center gap-1">
+            {onOpenCalculator && (
+              <button
+                type="button"
+                aria-label={t(lang, "tools.calculator")}
+                onClick={() => {
+                  void triggerHaptic("light");
+                  onOpenCalculator();
+                }}
+                className="inline-flex size-9 items-center justify-center rounded-full text-muted hover:bg-surface-high hover:text-foreground cursor-pointer"
+              >
+                <Icon name="calculate" size={19} />
+              </button>
+            )}
+            {editingTx && (
+              <button
+                type="button"
+                aria-label="Delete transaction"
+                onClick={() => setDeleteTxConfirmOpen(true)}
+                className="inline-flex size-9 items-center justify-center rounded-full text-danger hover:bg-danger/15 cursor-pointer"
+              >
+                <Icon name="delete" size={20} />
+              </button>
+            )}
+          </div>
         }
       >
         <Tabs.Root
@@ -776,21 +826,15 @@ function QuickAddSheetInner({
           onValueChange={(v) => setTab(v as "expense" | "income" | "transfer")}
           className="space-y-3.5"
         >
-          <Tabs.List className="grid grid-cols-3 gap-1 rounded-2xl border border-border bg-surface-high p-1">
-            {[
+          <SlidingSegmentedControl
+            value={tab}
+            onChange={setTab}
+            options={[
               { id: "expense", label: t(lang, "tab.expense") },
               { id: "income", label: t(lang, "tab.income") },
               { id: "transfer", label: t(lang, "tab.transfer") },
-            ].map((item) => (
-              <Tabs.Trigger
-                key={item.id}
-                value={item.id}
-                className="rounded-xl py-2 text-xs font-semibold text-muted transition-colors data-[state=active]:bg-surface data-[state=active]:text-foreground cursor-pointer"
-              >
-                {item.label}
-              </Tabs.Trigger>
-            ))}
-          </Tabs.List>
+            ]}
+          />
 
           {/* Smart NLP + Voice + Receipt OCR Bar */}
           {tab !== "transfer" && (
@@ -1217,6 +1261,55 @@ function QuickAddSheetInner({
                     ))}
                   </div>
                 )}
+
+                {selectedBucketStat?.bucket.isSavingsBucket &&
+                  savingsGoals.length > 0 &&
+                  !editingTx && (
+                    <div className="space-y-1.5 rounded-2xl border border-primary/25 bg-primary/8 p-2.5">
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold text-primary">
+                        <Icon name="flag" size={14} />
+                        <span>{t(lang, "quickAdd.linkGoal")}</span>
+                      </span>
+                      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                        <button
+                          type="button"
+                          onClick={() => setLinkedGoalId("")}
+                          className={cn(
+                            "shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer",
+                            !linkedGoalId
+                              ? "border-primary bg-primary/15 text-primary"
+                              : "border-border bg-surface text-muted"
+                          )}
+                        >
+                          {t(lang, "quickAdd.noGoal")}
+                        </button>
+                        {savingsGoals.map((goal) => {
+                          const pct =
+                            goal.targetAmount > 0
+                              ? Math.min(
+                                  100,
+                                  Math.round((goal.currentAmount / goal.targetAmount) * 100)
+                                )
+                              : 0;
+                          return (
+                            <button
+                              key={goal.id}
+                              type="button"
+                              onClick={() => setLinkedGoalId(goal.id)}
+                              className={cn(
+                                "shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium tabular-nums cursor-pointer",
+                                linkedGoalId === goal.id
+                                  ? "border-primary bg-primary/15 text-primary"
+                                  : "border-border bg-surface text-foreground"
+                              )}
+                            >
+                              {goal.name} ({pct}%)
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                 {selectedBucketStat?.dailyLimit && (
                   <div

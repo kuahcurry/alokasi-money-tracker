@@ -1,8 +1,10 @@
+import type * as React from "react";
 import { useEffect, useRef, type ReactNode } from "react";
 
 interface ElasticScrollContainerProps {
   children: ReactNode;
   className?: string;
+  scrollRef?: React.RefObject<HTMLDivElement | null>;
 }
 
 function rubberBand(distance: number, maxStretch = 84): number {
@@ -14,9 +16,17 @@ function rubberBand(distance: number, maxStretch = 84): number {
 export function ElasticScrollContainer({
   children,
   className,
+  scrollRef,
 }: ElasticScrollContainerProps) {
-  const scrollerRef = useRef<HTMLDivElement>(null);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
   const innerRef = useRef<HTMLDivElement>(null);
+
+  const setScrollerNode = (node: HTMLDivElement | null) => {
+    scrollerRef.current = node;
+    if (scrollRef) {
+      scrollRef.current = node;
+    }
+  };
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -99,7 +109,7 @@ export function ElasticScrollContainer({
   }, []);
 
   return (
-    <div ref={scrollerRef} className={className}>
+    <div ref={setScrollerNode} className={className}>
       <div ref={innerRef} className="will-change-transform">
         {children}
       </div>

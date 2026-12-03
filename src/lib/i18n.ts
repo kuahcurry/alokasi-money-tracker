@@ -78,6 +78,27 @@ const DICTIONARY = {
     "activity.allTags": "All Tags",
     "activity.noMatching": "No matching transactions",
     "activity.clearHint": "Try clearing your search or filter choices.",
+    "activity.again": "Again",
+    "activity.delete": "Delete",
+
+    // Tools & Features
+    "tools.calculator": "Money Calculator",
+    "tools.affordCheck": "Can I Afford?",
+    "tools.cycleRecap": "Cycle Recap",
+    "calc.quick": "Quick Calc",
+    "calc.tax": "Tax & PB1",
+    "calc.planner": "Planner",
+    "calc.sendToLog": "Send to Quick Log",
+    "afford.title": "Can I Afford This?",
+    "afford.subtitle": "Preview how a purchase impacts your bucket & daily cap",
+    "afford.comfortable": "Comfortable",
+    "afford.tight": "Tight Squeeze",
+    "afford.over": "Over Budget",
+    "afford.park": "Park in Wishlist",
+    "afford.buyLog": "Buy & Log",
+    "recap.title": "Payday Cycle Recap",
+    "recap.apply": "Close Cycle & Apply Rollover",
+    "recap.skip": "Skip for Now",
 
     // Insights
     "insights.title": "Insights",
@@ -177,6 +198,8 @@ const DICTIONARY = {
     "quickAdd.bonusExtra": "Bonus / Extra",
     "quickAdd.bucketToBucket": "Bucket to Bucket",
     "quickAdd.walletToWallet": "Wallet to Wallet",
+    "quickAdd.linkGoal": "Link to Savings Goal",
+    "quickAdd.noGoal": "None",
 
     // Settings
     "settings.title": "Settings",
@@ -285,6 +308,27 @@ const DICTIONARY = {
     "activity.allTags": "Semua Tag",
     "activity.noMatching": "Tidak ada transaksi cocok",
     "activity.clearHint": "Coba ubah kata kunci atau filter.",
+    "activity.again": "Ulang",
+    "activity.delete": "Hapus",
+
+    // Tools & Features
+    "tools.calculator": "Kalkulator Uang",
+    "tools.affordCheck": "Cek Mampu?",
+    "tools.cycleRecap": "Rekap Siklus",
+    "calc.quick": "Hitung",
+    "calc.tax": "Pajak & Diskon",
+    "calc.planner": "Perencana",
+    "calc.sendToLog": "Kirim ke Catat Cepat",
+    "afford.title": "Bisa Beli Ini?",
+    "afford.subtitle": "Lihat dampak pembelian ke sisa pos & batas harian",
+    "afford.comfortable": "Aman",
+    "afford.tight": "Ketat",
+    "afford.over": "Lewat Batas",
+    "afford.park": "Simpan ke Wishlist",
+    "afford.buyLog": "Beli & Catat",
+    "recap.title": "Rekap Siklus Gajian",
+    "recap.apply": "Tutup Siklus & Terapkan",
+    "recap.skip": "Lewati Dulu",
 
     // Insights
     "insights.title": "Analisa",
@@ -384,6 +428,8 @@ const DICTIONARY = {
     "quickAdd.bonusExtra": "Bonus / Tambahan",
     "quickAdd.bucketToBucket": "Antar Pos",
     "quickAdd.walletToWallet": "Antar Dompet",
+    "quickAdd.linkGoal": "Hubungkan ke Target Tabungan",
+    "quickAdd.noGoal": "Tidak Ada",
 
     // Settings
     "settings.title": "Pengaturan",

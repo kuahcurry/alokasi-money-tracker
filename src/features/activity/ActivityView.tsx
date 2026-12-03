@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
-import { TransactionRow } from "@/components/TransactionRow";
+import { SwipeableTransactionRow } from "@/components/SwipeableTransactionRow";
 import { Card } from "@/components/ui/Card";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Icon } from "@/components/ui/Icon";
+import { MagnifierCarousel } from "@/components/ui/MagnifierCarousel";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
+import { deleteTransaction, saveTransaction } from "@/db/actions";
 import type {
   AppSettings,
   Bucket,
@@ -12,11 +15,12 @@ import type {
   Wallet,
 } from "@/db/types";
 import type { CycleSummary } from "@/lib/allocator";
+import { scheduleGistAutoSync } from "@/lib/autoSync";
 import { formatIDR } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
-import { cn, getRelativeDateLabel } from "@/lib/utils";
+import { cn, getRelativeDateLabel, getTodayISO } from "@/lib/utils";
 
 interface ActivityViewProps {
   settings: AppSettings;
@@ -26,6 +30,8 @@ interface ActivityViewProps {
   wallets: Wallet[];
   allTransactions: Transaction[];
   onEditTransaction: (tx: Transaction) => void;
+  onNotify?: (msg: string) => void;
+  onCelebrate?: () => void;
 }
 
 export function ActivityView({
@@ -36,6 +42,8 @@ export function ActivityView({
   wallets,
   allTransactions,
   onEditTransaction,
+  onNotify,
+  onCelebrate,
 }: ActivityViewProps) {
   const masked = settings.privacyBlur;
   const lang = settings.language;
@@ -48,6 +56,7 @@ export function ActivityView({
   const [openFilterMenu, setOpenFilterMenu] = useState<
     "type" | "bucket" | "tag" | null
   >(null);
+  const [pendingDeleteTx, setPendingDeleteTx] = useState<Transaction | null>(null);
 
   const bucketMap = useMemo(() => new Map(buckets.map((b) => [b.id, b])), [buckets]);
   const subBucketMap = useMemo(
@@ -167,6 +176,30 @@ export function ActivityView({
     return groups;
   }, [filtered]);
 
+  const handleDuplicateTx = async (tx: Transaction) => {
+    await saveTransaction({
+      cycleKey: summary.cycle.cycleKey,
+      date: getTodayISO(),
+      type: tx.type,
+      amount: tx.amount,
+      bucketId: tx.bucketId,
+      subBucketId: tx.subBucketId,
+      splits: tx.splits,
+      autoSplitIncome: tx.autoSplitIncome,
+      countsTowardAllowance: tx.countsTowardAllowance,
+      fromBucketId: tx.fromBucketId,
+      toBucketId: tx.toBucketId,
+      walletId: tx.walletId,
+      toWalletId: tx.toWalletId,
+      note: tx.note,
+      tags: tx.tags,
+    });
+    void triggerHaptic("success");
+    scheduleGistAutoSync();
+    onCelebrate?.();
+    onNotify?.(`Logged again: ${tx.note || formatIDR(tx.amount, { compact: true })}`);
+  };
+
   return (
     <div className="space-y-4 pb-4">
       <header className="flex items-center justify-between gap-2 pt-1">
@@ -179,35 +212,46 @@ export function ActivityView({
         <PageHelpButton page="activity" />
       </header>
 
-      {/* Wallet Strip */}
-      <div className="flex items-stretch gap-2.5 overflow-x-auto no-scrollbar pb-0.5">
-        {summary.walletStats.map(({ wallet, balance }) => (
+      {/* Left-Anchored Wallet Magnifier Carousel */}
+      <MagnifierCarousel
+        items={summary.walletStats}
+        getKey={({ wallet }) => wallet.id}
+        itemWidthClass="w-[164px]"
+        renderItem={({ wallet, balance }, { isFocused, focusMe }) => (
           <button
-            key={wallet.id}
             type="button"
             onClick={() => {
               void triggerHaptic("light");
+              focusMe();
               setWalletFilter((prev) => (prev === wallet.id ? "all" : wallet.id));
             }}
             className={cn(
-              "min-w-[140px] shrink-0 rounded-2xl border p-3.5 text-left transition-[transform,border-color,background-color] duration-150 active:scale-[0.98] cursor-pointer",
+              "w-full rounded-2xl border p-3.5 text-left transition-colors duration-150 cursor-pointer",
               walletFilter === wallet.id
-                ? "border-primary bg-primary/10"
-                : "border-border bg-surface"
+                ? "border-primary bg-primary/12"
+                : isFocused
+                  ? "border-foreground/20 bg-surface"
+                  : "border-border bg-surface-low"
             )}
           >
             <div className="flex items-center gap-1.5 text-xs text-muted">
-              <Icon name={wallet.icon} size={15} />
-              <span className="truncate font-medium">{wallet.name}</span>
+              <Icon
+                name={wallet.icon}
+                size={15}
+                className={walletFilter === wallet.id ? "text-primary" : "text-muted"}
+              />
+              <span className="truncate font-medium text-foreground">
+                {wallet.name}
+              </span>
             </div>
-            <p className="mt-1.5 text-sm font-bold text-foreground tabular-nums">
+            <p className="mt-1.5 truncate text-sm font-bold text-foreground tabular-nums">
               {formatIDR(balance, { compact: true, masked })}
             </p>
           </button>
-        ))}
-      </div>
+        )}
+      />
 
-      {/* Search & Category Mini Pop-Up Filters */}
+      {/* Search & Origin-Aware Category Mini Pop-Up Filters */}
       <div className="space-y-2.5">
         <div className="flex items-center gap-2 rounded-2xl border border-border bg-surface px-3.5 py-2.5 focus-within:border-primary">
           <Icon name="search" size={18} className="text-muted" />
@@ -335,7 +379,7 @@ export function ActivityView({
                 onClick={() => setOpenFilterMenu(null)}
                 className="fixed inset-0 z-30"
               />
-              <div className="absolute left-0 right-0 top-full z-40 mt-2 rounded-2xl border border-border bg-surface p-2 shadow-xl animate-fade-in">
+              <div className="animate-pop-origin absolute left-0 right-0 top-full z-40 mt-2 rounded-2xl border border-border bg-surface p-2 shadow-xl">
                 {openFilterMenu === "type" && (
                   <div className="space-y-1">
                     {typeOptions.map((opt) => {
@@ -466,7 +510,7 @@ export function ActivityView({
         </div>
       </div>
 
-      {/* Grouped Ledger */}
+      {/* Grouped Swipeable Ledger */}
       {grouped.length === 0 ? (
         <Card className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
           <Icon name="filter_list_off" size={28} className="text-muted" />
@@ -481,19 +525,28 @@ export function ActivityView({
         <div className="space-y-4">
           {grouped.map((group) => (
             <section key={group.date} className="space-y-1.5">
-              <h2 className="px-1 text-xs font-semibold uppercase tracking-wider text-muted">
-                {group.label}
-              </h2>
+              <div className="flex items-center justify-between px-1">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  {group.label}
+                </h2>
+                <span className="text-[10px] text-muted">
+                  Swipe right = again · left = delete
+                </span>
+              </div>
               <Card className="divide-y divide-border/50 p-1">
                 {group.items.map((tx) => (
-                  <TransactionRow
+                  <SwipeableTransactionRow
                     key={tx.id}
                     tx={tx}
                     bucketMap={bucketMap}
                     subBucketMap={subBucketMap}
                     walletMap={walletMap}
                     masked={masked}
+                    duplicateLabel={t(lang, "activity.again")}
+                    deleteLabel={t(lang, "activity.delete")}
                     onSelect={onEditTransaction}
+                    onDuplicate={handleDuplicateTx}
+                    onRequestDelete={setPendingDeleteTx}
                   />
                 ))}
               </Card>
@@ -501,6 +554,24 @@ export function ActivityView({
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteTx)}
+        onOpenChange={(o) => {
+          if (!o) setPendingDeleteTx(null);
+        }}
+        title="Delete Transaction?"
+        description={`Remove "${pendingDeleteTx?.note || formatIDR(pendingDeleteTx?.amount ?? 0)}" permanently?`}
+        confirmLabel="Delete"
+        tone="danger"
+        onConfirm={async () => {
+          if (!pendingDeleteTx) return;
+          await deleteTransaction(pendingDeleteTx.id);
+          scheduleGistAutoSync();
+          setPendingDeleteTx(null);
+          onNotify?.("Transaction deleted");
+        }}
+      />
     </div>
   );
 }

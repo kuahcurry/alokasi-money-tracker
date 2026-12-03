@@ -4,6 +4,7 @@ import { AlokasiLogo } from "@/components/ui/AlokasiLogo";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
+import { MagnifierCarousel } from "@/components/ui/MagnifierCarousel";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
@@ -48,9 +49,15 @@ interface DashboardViewProps {
   allTransactions: Transaction[];
   noSpendDays: NoSpendDay[];
   dueRecurringRules: RecurringRule[];
+  showCycleRecapBanner?: boolean;
+  onOpenCycleRecap?: () => void;
+  onOpenCalculator?: () => void;
+  onOpenAffordability?: () => void;
   onOpenQuickAdd: (opts?: {
     tab?: "expense" | "income" | "transfer";
     bucketId?: string;
+    amount?: number;
+    note?: string;
     tx?: Transaction;
   }) => void;
   onNavigateTab: (
@@ -71,6 +78,10 @@ export function DashboardView({
   allTransactions,
   noSpendDays,
   dueRecurringRules,
+  showCycleRecapBanner,
+  onOpenCycleRecap,
+  onOpenCalculator,
+  onOpenAffordability,
   onOpenQuickAdd,
   onNavigateTab,
   onNotify,
@@ -141,6 +152,19 @@ export function DashboardView({
         </div>
 
         <div className="flex items-center gap-2">
+          {onOpenCalculator && (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerHaptic("light");
+                onOpenCalculator();
+              }}
+              aria-label={t(lang, "tools.calculator")}
+              className="inline-flex size-9 items-center justify-center rounded-full border border-foreground/10 bg-surface text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
+            >
+              <Icon name="calculate" size={19} />
+            </button>
+          )}
           <PageHelpButton page="home" />
           <button
             type="button"
@@ -166,6 +190,28 @@ export function DashboardView({
           </button>
         </div>
       </header>
+
+      {/* Payday Cycle-Close Recap Prompt */}
+      {showCycleRecapBanner && onOpenCycleRecap && (
+        <Card className="flex items-center justify-between gap-3 border-primary/35 bg-primary/10 p-3.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-primary/18 text-primary">
+              <Icon name="event_available" size={18} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-primary">
+                New Payday Cycle Started
+              </p>
+              <p className="truncate text-xs text-muted">
+                Review last cycle savings &amp; sweep rollover
+              </p>
+            </div>
+          </div>
+          <Button variant="primary" size="sm" onClick={onOpenCycleRecap}>
+            <span>{t(lang, "tools.cycleRecap")}</span>
+          </Button>
+        </Card>
+      )}
 
       {/* Due Recurring Bills Banner */}
       {dueRecurringRules.length > 0 && (
@@ -386,6 +432,94 @@ export function DashboardView({
           </span>
         </button>
       </div>
+
+      {/* Quick Tools: Money Calculator & Can I Afford It? */}
+      {(onOpenCalculator || onOpenAffordability) && (
+        <div className="grid grid-cols-2 gap-2">
+          {onOpenCalculator && (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerHaptic("light");
+                onOpenCalculator();
+              }}
+              className="flex items-center gap-2.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                <Icon name="calculate" size={17} />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-foreground">
+                  {t(lang, "tools.calculator")}
+                </p>
+                <p className="truncate text-[10px] text-muted">Tax, split &amp; %</p>
+              </div>
+            </button>
+          )}
+          {onOpenAffordability && (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerHaptic("light");
+                onOpenAffordability();
+              }}
+              className="flex items-center gap-2.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
+            >
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-warning/12 text-warning">
+                <Icon name="shopping_bag" size={17} />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-foreground">
+                  {t(lang, "tools.affordCheck")}
+                </p>
+                <p className="truncate text-[10px] text-muted">Safe/day preview</p>
+              </div>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Left-Anchored Wallets Magnifier Carousel */}
+      {summary.walletStats.length > 1 && (
+        <MagnifierCarousel
+          items={summary.walletStats}
+          getKey={({ wallet }) => wallet.id}
+          itemWidthClass="w-[156px]"
+          renderItem={({ wallet, balance }, { isFocused, focusMe }) => (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerHaptic("light");
+                if (isFocused) {
+                  onNavigateTab("activity");
+                } else {
+                  focusMe();
+                }
+              }}
+              className={cn(
+                "w-full rounded-2xl border p-3 text-left transition-colors duration-150 cursor-pointer",
+                isFocused
+                  ? "border-primary/40 bg-surface"
+                  : "border-border bg-surface-low"
+              )}
+            >
+              <div className="flex items-center gap-1.5 text-xs text-muted">
+                <Icon
+                  name={wallet.icon}
+                  size={15}
+                  className={isFocused ? "text-primary" : "text-muted"}
+                />
+                <span className="truncate font-medium text-foreground">
+                  {wallet.name}
+                </span>
+              </div>
+              <p className="mt-1.5 truncate text-sm font-bold text-foreground tabular-nums">
+                {formatIDR(balance, { compact: true, masked })}
+              </p>
+            </button>
+          )}
+        />
+      )}
 
       {/* Stacked Allocation Ratio Bar */}
       <Card tone="low" className="space-y-3 p-4">
