@@ -4,6 +4,7 @@ import { Capacitor } from "@capacitor/core";
 import { CelebrationBurst } from "@/components/ui/CelebrationBurst";
 import { ElasticScrollContainer } from "@/components/ui/ElasticScrollContainer";
 import { Icon } from "@/components/ui/Icon";
+import { updateSettings } from "@/db/actions";
 import type { Transaction } from "@/db/types";
 import { ActivityView } from "@/features/activity/ActivityView";
 import { BucketsView } from "@/features/buckets/BucketsView";
@@ -21,6 +22,7 @@ import { useAlokasiData } from "@/hooks/useAlokasiData";
 import { computeCycleSummary } from "@/lib/allocator";
 import { runGistAutoSyncNow } from "@/lib/autoSync";
 import { getCycleWindow } from "@/lib/cycle";
+import { fetchLiveFxRates, isFxStale } from "@/lib/fx";
 import { setFeedbackPrefs, triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
 import {
@@ -46,6 +48,8 @@ const NAV_ITEMS: Array<{ id: PrimaryNavTab; label: string; icon: string }> = [
 ];
 
 export default function App() {
+  const [cycleOffset, setCycleOffset] = useState(0);
+
   const {
     ready,
     settings,
@@ -64,9 +68,10 @@ export default function App() {
     ious,
     noSpendDays,
     merchantRules,
+    currentCycleWindow,
     cycleWindow,
     summary,
-  } = useAlokasiData();
+  } = useAlokasiData(cycleOffset);
 
   const [activeTab, setActiveTab] = useState<NavTab>("home");
   const [previousTab, setPreviousTab] = useState<PrimaryNavTab>("home");
@@ -103,6 +108,7 @@ export default function App() {
   const quickAddOpenRef = useRef(false);
   const lastBackPressRef = useRef(0);
   const lastSharedReceiptAtRef = useRef<number | null>(null);
+  const fxAutoRefreshTriedRef = useRef(false);
 
   activeTabRef.current = activeTab;
   quickAddOpenRef.current = quickAddOpen;
@@ -129,6 +135,29 @@ export default function App() {
     if (!ready) return;
     void runGistAutoSyncNow();
   }, [ready]);
+
+  useEffect(() => {
+    if (
+      !ready ||
+      !settings?.fxAutoRefresh ||
+      fxAutoRefreshTriedRef.current ||
+      typeof navigator === "undefined" ||
+      !navigator.onLine
+    ) {
+      return;
+    }
+    if (!isFxStale(settings.fxUpdatedAt)) return;
+    fxAutoRefreshTriedRef.current = true;
+
+    void fetchLiveFxRates()
+      .then((res) =>
+        updateSettings({
+          fxRates: { ...(settings.fxRates ?? {}), ...res.rates },
+          fxUpdatedAt: res.updatedAt,
+        })
+      )
+      .catch(() => {});
+  }, [ready, settings?.fxAutoRefresh, settings?.fxUpdatedAt, settings?.fxRates]);
 
   useEffect(() => {
     if (!ready || !Capacitor.isNativePlatform()) return;
@@ -337,9 +366,11 @@ export default function App() {
     setQuickAddOpen(true);
   };
 
+  const activeCycleWindow = currentCycleWindow ?? cycleWindow;
+
   const prevCycleSummary = useMemo(() => {
-    if (!settings || !cycleWindow) return null;
-    const prevDate = new Date(`${cycleWindow.startDate}T00:00:00`);
+    if (!settings || !activeCycleWindow) return null;
+    const prevDate = new Date(`${activeCycleWindow.startDate}T00:00:00`);
     prevDate.setDate(prevDate.getDate() - 1);
     const prevWindow = getCycleWindow(
       prevDate,
@@ -413,7 +444,9 @@ export default function App() {
   const visibleDueBills =
     settings.billReminderEnabled === false ? [] : dueRecurringRules;
   const showCycleRecapBanner = Boolean(
-    prevCycleSummary && settings.lastActiveCycleKey !== cycleWindow.cycleKey
+    prevCycleSummary &&
+      activeCycleWindow &&
+      settings.lastActiveCycleKey !== activeCycleWindow.cycleKey
   );
   const activePrimaryIndex = NAV_ITEMS.findIndex((item) => item.id === activeTab);
 
@@ -466,6 +499,8 @@ export default function App() {
               allTransactions={allTransactions}
               noSpendDays={noSpendDays}
               dueRecurringRules={visibleDueBills}
+              cycleOffset={cycleOffset}
+              onChangeCycleOffset={setCycleOffset}
               showCycleRecapBanner={showCycleRecapBanner}
               onOpenCycleRecap={() => setRecapOpen(true)}
               onOpenCalculator={() => setCalcOpen(true)}
@@ -497,6 +532,7 @@ export default function App() {
               buckets={buckets}
               subBuckets={subBuckets}
               wallets={wallets}
+              ious={ious}
               allTransactions={allTransactions}
               onEditTransaction={(tx) => openQuickAdd({ tx })}
               onNotify={setToast}
@@ -512,6 +548,9 @@ export default function App() {
               allTransactions={allTransactions}
               noSpendDays={noSpendDays}
               wishlistItems={wishlistItems}
+              ious={ious}
+              cycleOffset={cycleOffset}
+              onChangeCycleOffset={setCycleOffset}
             />
           )}
 
@@ -656,7 +695,7 @@ export default function App() {
         editingTx={editingTx}
         sharedReceipt={pendingSharedReceipt}
         onConsumeSharedReceipt={() => setPendingSharedReceipt(null)}
-        cycleKey={cycleWindow.cycleKey}
+        cycleKey={editingTx?.cycleKey ?? (activeCycleWindow ?? cycleWindow).cycleKey}
         settings={settings}
         activeBuckets={activeBuckets}
         subBuckets={subBuckets}
@@ -709,7 +748,7 @@ export default function App() {
         open={recapOpen}
         onOpenChange={setRecapOpen}
         prevSummary={prevCycleSummary}
-        currentCycleKey={cycleWindow.cycleKey}
+        currentCycleKey={(activeCycleWindow ?? cycleWindow).cycleKey}
         savingsGoals={savingsGoals}
         masked={settings.privacyBlur}
         language={settings.language}

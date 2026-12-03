@@ -105,6 +105,7 @@ export function BucketsView({
   onNotify,
 }: BucketsViewProps) {
   const masked = settings.privacyBlur;
+  const compact = settings.compactNumbers ?? true;
   const lang = settings.language;
   const sliderDetentsRef = useRef<Record<string, number>>({});
 
@@ -536,7 +537,7 @@ export function BucketsView({
                         <Icon name="edit" size={13} className="text-muted" />
                       </div>
                       <p className="text-xs text-muted tabular-nums">
-                        {formatIDR(rpAmount, { masked })} ·{" "}
+                        {formatIDR(rpAmount, { compact, masked })} ·{" "}
                         {ROLLOVER_LABELS[bucket.rolloverRule].title}
                       </p>
                     </div>

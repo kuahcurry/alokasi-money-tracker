@@ -10,6 +10,8 @@ interface MagnifierCarouselProps<T> {
     opts: { index: number; isFocused: boolean; focusMe: () => void }
   ) => React.ReactNode;
   itemWidthClass?: string;
+  alignClass?: string;
+  trailingSpacerClass?: string;
   className?: string;
 }
 
@@ -23,6 +25,8 @@ export function MagnifierCarousel<T>({
   getKey,
   renderItem,
   itemWidthClass = "w-[172px]",
+  alignClass = "items-stretch",
+  trailingSpacerClass = "w-[38%] shrink-0",
   className,
 }: MagnifierCarouselProps<T>) {
   const scrollerRef = React.useRef<HTMLDivElement>(null);
@@ -41,8 +45,8 @@ export function MagnifierCarousel<T>({
     const cards = Array.from(scroller.children).slice(0, cardCount) as HTMLElement[];
     const scrollLeft = scroller.scrollLeft;
     const baseOffset = cards[0].offsetLeft;
-    const firstWidth = Math.max(120, cards[0].offsetWidth);
-    const falloffPx = Math.max(130, firstWidth * 1.1);
+    const firstWidth = Math.max(64, cards[0].offsetWidth);
+    const falloffPx = Math.max(92, firstWidth * 1.15);
 
     // Read all offsets first to avoid layout thrashing
     const distances = cards.map(
@@ -123,7 +127,8 @@ export function MagnifierCarousel<T>({
     <div
       ref={scrollerRef}
       className={cn(
-        "flex items-stretch gap-2 overflow-x-auto no-scrollbar snap-x snap-mandatory py-1",
+        "flex gap-2 overflow-x-auto no-scrollbar snap-x snap-mandatory py-1",
+        alignClass,
         className
       )}
     >
@@ -142,7 +147,7 @@ export function MagnifierCarousel<T>({
           })}
         </div>
       ))}
-      <div aria-hidden="true" className="w-[38%] shrink-0" />
+      <div aria-hidden="true" className={trailingSpacerClass} />
     </div>
   );
 }

@@ -36,6 +36,7 @@ import type {
 } from "@/db/types";
 import type { WalletStat } from "@/lib/allocator";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
+import { fetchLiveFxRates } from "@/lib/fx";
 import {
   findAlokasiGist,
   pullBackupFromGist,
@@ -175,6 +176,7 @@ export function SettingsView({
 
   const [fxSheetOpen, setFxSheetOpen] = useState(false);
   const [fxDraft, setFxDraft] = useState<Record<string, string>>({});
+  const [fxFetching, setFxFetching] = useState(false);
 
   // Phase 4: Cloud Sync (GitHub Gist + Supabase)
   const [syncSheetOpen, setSyncSheetOpen] = useState(false);
@@ -636,9 +638,29 @@ export function SettingsView({
       const num = Number.parseFloat(v);
       if (Number.isFinite(num) && num > 0) rates[k] = Math.round(num);
     }
-    await updateSettings({ fxRates: rates });
+    await updateSettings({ fxRates: rates, fxUpdatedAt: Date.now() });
     setFxSheetOpen(false);
     onNotify("Exchange rates updated");
+  };
+
+  const handleFetchLiveFx = async () => {
+    setFxFetching(true);
+    try {
+      const res = await fetchLiveFxRates();
+      const merged = { ...DEFAULT_FX_RATES, ...(settings.fxRates ?? {}), ...res.rates };
+      const next: Record<string, string> = {};
+      for (const [k, v] of Object.entries(merged)) {
+        next[k] = String(v);
+      }
+      setFxDraft(next);
+      await updateSettings({ fxRates: merged, fxUpdatedAt: res.updatedAt });
+      void triggerHaptic("success");
+      onNotify(`Live FX rates updated (${res.source})`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : "Could not fetch live FX rates");
+    } finally {
+      setFxFetching(false);
+    }
   };
 
   const handleSaveAllowance = async (creditWallet = false) => {
@@ -971,7 +993,14 @@ export function SettingsView({
               <p className="text-sm font-medium text-foreground">
                 {t(settings.language, "settings.fxTitle")}
               </p>
-              <p className="text-xs text-muted">Offline foreign currency to IDR rates</p>
+              <p className="text-xs text-muted">
+                {settings.fxUpdatedAt
+                  ? `Updated ${new Date(settings.fxUpdatedAt).toLocaleDateString("en-GB", {
+                      day: "numeric",
+                      month: "short",
+                    })}${settings.fxAutoRefresh ? " · Auto daily" : ""}`
+                  : "Live API & offline foreign currency to IDR rates"}
+              </p>
             </div>
           </div>
           <Icon name="chevron_right" size={18} className="text-muted" />
@@ -1094,6 +1123,48 @@ export function SettingsView({
         <div className="flex items-center justify-between border-t border-border pt-3">
           <div>
             <p className="text-sm font-medium text-foreground">
+              {t(settings.language, "settings.compactNumbers")}
+            </p>
+            <p className="text-xs text-muted">
+              {t(settings.language, "settings.compactNumbersDesc")}
+            </p>
+          </div>
+          <Switch.Root
+            checked={settings.compactNumbers ?? true}
+            onCheckedChange={(checked) => {
+              void updateSettings({ compactNumbers: checked });
+              void triggerHaptic("light");
+            }}
+            className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+          >
+            <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+          </Switch.Root>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-border pt-3">
+          <div>
+            <p className="text-sm font-medium text-foreground">
+              {t(settings.language, "settings.swipeActions")}
+            </p>
+            <p className="text-xs text-muted">
+              {t(settings.language, "settings.swipeActionsDesc")}
+            </p>
+          </div>
+          <Switch.Root
+            checked={settings.swipeActionsEnabled ?? true}
+            onCheckedChange={(checked) => {
+              void updateSettings({ swipeActionsEnabled: checked });
+              void triggerHaptic("light");
+            }}
+            className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+          >
+            <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+          </Switch.Root>
+        </div>
+
+        <div className="flex items-center justify-between border-t border-border pt-3">
+          <div>
+            <p className="text-sm font-medium text-foreground">
               {t(settings.language, "settings.language")}
             </p>
             <p className="text-xs text-muted">
@@ -1121,6 +1192,114 @@ export function SettingsView({
                 {langOpt.label}
               </button>
             ))}
+          </div>
+        </div>
+      </Card>
+
+      {/* Quick Log Defaults & Low-Balance Alerts */}
+      <Card className="space-y-4 p-4">
+        <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
+          {t(settings.language, "settings.quickLogAlerts")}
+        </span>
+
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.defaultWallet")}
+              </p>
+              <p className="text-xs text-muted">
+                {t(settings.language, "settings.defaultWalletDesc")}
+              </p>
+            </div>
+            <select
+              aria-label="Default Quick-Log Wallet"
+              value={settings.defaultQuickAddWalletId ?? ""}
+              onChange={(e) =>
+                updateSettings({
+                  defaultQuickAddWalletId: e.target.value || undefined,
+                })
+              }
+              className="max-w-[140px] shrink-0 rounded-xl border border-border bg-surface-high px-2.5 py-1.5 text-xs font-medium text-foreground outline-none"
+            >
+              <option value="">Auto (first)</option>
+              {wallets.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="space-y-1.5 border-t border-border pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.defaultBucket")}
+              </p>
+              <p className="text-xs text-muted">
+                {t(settings.language, "settings.defaultBucketDesc")}
+              </p>
+            </div>
+            <select
+              aria-label="Default Quick-Log Bucket"
+              value={settings.defaultQuickAddBucketId ?? ""}
+              onChange={(e) =>
+                updateSettings({
+                  defaultQuickAddBucketId: e.target.value || undefined,
+                })
+              }
+              className="max-w-[140px] shrink-0 rounded-xl border border-border bg-surface-high px-2.5 py-1.5 text-xs font-medium text-foreground outline-none"
+            >
+              <option value="">Auto (first)</option>
+              {activeBuckets.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="space-y-2 border-t border-border pt-3">
+          <div>
+            <p className="text-sm font-medium text-foreground">
+              {t(settings.language, "settings.lowBalanceTitle")}
+            </p>
+            <p className="text-xs text-muted">
+              {t(settings.language, "settings.lowBalanceDesc")}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: "Off", val: 0 },
+              { label: "Rp 25rb", val: 25_000 },
+              { label: "Rp 50rb", val: 50_000 },
+              { label: "Rp 100rb", val: 100_000 },
+              { label: "Rp 250rb", val: 250_000 },
+            ].map((opt) => {
+              const current = settings.lowBalanceThreshold ?? 50_000;
+              const active = current === opt.val;
+              return (
+                <button
+                  key={opt.val}
+                  type="button"
+                  onClick={() => {
+                    void triggerHaptic("light");
+                    void updateSettings({ lowBalanceThreshold: opt.val });
+                  }}
+                  className={cn(
+                    "rounded-full border px-3 py-1 text-xs font-semibold transition-colors cursor-pointer",
+                    active
+                      ? "border-primary bg-primary/15 text-primary"
+                      : "border-border bg-surface-high text-muted hover:text-foreground"
+                  )}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
           </div>
         </div>
       </Card>
@@ -1896,8 +2075,55 @@ export function SettingsView({
         open={fxSheetOpen}
         onOpenChange={setFxSheetOpen}
         title="Travel FX Rates (to IDR)"
+        description={
+          settings.fxUpdatedAt
+            ? `Last updated ${new Date(settings.fxUpdatedAt).toLocaleString("en-GB", {
+                day: "numeric",
+                month: "short",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}`
+            : "Live rates work offline once synced"
+        }
       >
         <div className="space-y-3">
+          <Button
+            variant="tonal"
+            size="sm"
+            className="w-full"
+            disabled={fxFetching}
+            onClick={handleFetchLiveFx}
+          >
+            <Icon
+              name={fxFetching ? "sync" : "currency_exchange"}
+              size={16}
+              className={fxFetching ? "animate-spin" : undefined}
+            />
+            <span>
+              {fxFetching
+                ? "Fetching live rates..."
+                : t(settings.language, "settings.fxRefreshNow")}
+            </span>
+          </Button>
+
+          <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2.5">
+            <div>
+              <p className="text-xs font-semibold text-foreground">
+                {t(settings.language, "settings.fxAutoRefresh")}
+              </p>
+              <p className="text-[11px] text-muted">
+                {t(settings.language, "settings.fxAutoRefreshDesc")}
+              </p>
+            </div>
+            <Switch.Root
+              checked={settings.fxAutoRefresh ?? false}
+              onCheckedChange={(checked) => updateSettings({ fxAutoRefresh: checked })}
+              className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            >
+              <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+            </Switch.Root>
+          </div>
+
           {Object.keys(DEFAULT_FX_RATES).map((code) => (
             <div
               key={code}

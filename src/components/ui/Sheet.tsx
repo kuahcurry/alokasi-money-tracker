@@ -38,8 +38,6 @@ export function Sheet({
 
   const [handleEl, setHandleEl] = React.useState<HTMLDivElement | null>(null);
   const [bodyEl, setBodyEl] = React.useState<HTMLDivElement | null>(null);
-  const bodyElRef = React.useRef<HTMLDivElement | null>(null);
-  bodyElRef.current = bodyEl;
 
   const closeTimerRef = React.useRef<number | null>(null);
   const springTimerRef = React.useRef<number | null>(null);
@@ -67,13 +65,6 @@ export function Sheet({
     canStretchUp: false,
   });
 
-  const setBodyHitTest = React.useCallback((disabled: boolean) => {
-    const body = bodyElRef.current;
-    if (body) {
-      body.style.pointerEvents = disabled ? "none" : "";
-    }
-  }, []);
-
   const clearTimers = React.useCallback(() => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
@@ -88,7 +79,6 @@ export function Sheet({
   const resetTransformsForOpen = React.useCallback(() => {
     clearTimers();
     closingRef.current = false;
-    setBodyHitTest(false);
     const content = contentRef.current;
     const overlay = overlayRef.current;
     if (content) {
@@ -105,7 +95,7 @@ export function Sheet({
       overlay.style.transition = "";
       overlay.style.opacity = "";
     }
-  }, [clearTimers, setBodyHitTest]);
+  }, [clearTimers]);
 
   React.useEffect(() => {
     if (open) {
@@ -113,24 +103,21 @@ export function Sheet({
       dragStateRef.current.source = "idle";
       resetTransformsForOpen();
     } else {
-      setBodyHitTest(false);
       clearTimers();
     }
-  }, [open, clearTimers, resetTransformsForOpen, setBodyHitTest]);
+  }, [open, clearTimers, resetTransformsForOpen]);
 
   React.useEffect(() => {
     return () => {
-      setBodyHitTest(false);
       clearTimers();
     };
-  }, [clearTimers, setBodyHitTest]);
+  }, [clearTimers]);
 
   const dismissWithSlide = React.useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
     dragStateRef.current.active = false;
     dragStateRef.current.source = "idle";
-    setBodyHitTest(false);
     clearTimers();
 
     const content = contentRef.current;
@@ -159,7 +146,7 @@ export function Sheet({
       }
       onOpenChange(false);
     }, 152);
-  }, [clearTimers, onOpenChange, setBodyHitTest]);
+  }, [clearTimers, onOpenChange]);
 
   const dismissRef = React.useRef(dismissWithSlide);
   dismissRef.current = dismissWithSlide;
@@ -204,7 +191,6 @@ export function Sheet({
       state.active = false;
       state.pointerId = null;
       state.source = "idle";
-      setBodyHitTest(false);
       clearTimers();
 
       const dy = state.currentY;
@@ -254,7 +240,7 @@ export function Sheet({
         }, 330);
       }
     },
-    [clearTimers, onOpenChange, setBodyHitTest]
+    [clearTimers, onOpenChange]
   );
 
   const finishDragRef = React.useRef(finishDrag);
@@ -267,7 +253,6 @@ export function Sheet({
     if (!content) return;
 
     clearTimers();
-    setBodyHitTest(true);
     e.currentTarget.setPointerCapture(e.pointerId);
     content.style.animation = "none";
     content.style.transition = "none";
@@ -318,7 +303,6 @@ export function Sheet({
       if (!content) return;
 
       clearTimers();
-      setBodyHitTest(true);
       content.style.animation = "none";
       content.style.transition = "none";
 
@@ -363,7 +347,7 @@ export function Sheet({
       handleEl.removeEventListener("touchend", onTouchEnd);
       handleEl.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [handleEl, clearTimers, applyDragTransform, setBodyHitTest]);
+  }, [handleEl, clearTimers, applyDragTransform]);
 
   // Passive native touch drag on sheet body
   React.useEffect(() => {
@@ -417,7 +401,6 @@ export function Sheet({
 
         if (pullDownEngage || stretchUpEngage) {
           clearTimers();
-          setBodyHitTest(true);
           state.active = true;
           state.startY = touchY;
           state.startTime = Date.now();
@@ -453,13 +436,12 @@ export function Sheet({
     bodyEl.addEventListener("touchcancel", onTouchEnd, { passive: true });
 
     return () => {
-      bodyEl.style.pointerEvents = "";
       bodyEl.removeEventListener("touchstart", onTouchStart);
       bodyEl.removeEventListener("touchmove", onTouchMove);
       bodyEl.removeEventListener("touchend", onTouchEnd);
       bodyEl.removeEventListener("touchcancel", onTouchEnd);
     };
-  }, [bodyEl, clearTimers, applyDragTransform, setBodyHitTest]);
+  }, [bodyEl, clearTimers, applyDragTransform]);
 
   if (!open || typeof document === "undefined") {
     return null;
@@ -533,7 +515,7 @@ export function Sheet({
 
         <div
           ref={setBodyEl}
-          className="flex-1 overflow-y-auto overscroll-y-none px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4"
+          className="flex-1 transform-gpu overflow-y-auto overscroll-y-none px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4"
         >
           {children}
         </div>

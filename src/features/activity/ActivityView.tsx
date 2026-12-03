@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { TransactionRow } from "@/components/TransactionRow";
 import { SwipeableTransactionRow } from "@/components/SwipeableTransactionRow";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -9,12 +10,14 @@ import { deleteTransaction, saveTransaction } from "@/db/actions";
 import type {
   AppSettings,
   Bucket,
+  IOURecord,
   SubBucket,
   Transaction,
   TransactionType,
   Wallet,
 } from "@/db/types";
 import type { CycleSummary } from "@/lib/allocator";
+import { computeNetLiquidSummary } from "@/lib/analytics";
 import { scheduleGistAutoSync } from "@/lib/autoSync";
 import { formatIDR } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
@@ -28,6 +31,7 @@ interface ActivityViewProps {
   buckets: Bucket[];
   subBuckets: SubBucket[];
   wallets: Wallet[];
+  ious: IOURecord[];
   allTransactions: Transaction[];
   onEditTransaction: (tx: Transaction) => void;
   onNotify?: (msg: string) => void;
@@ -40,12 +44,16 @@ export function ActivityView({
   buckets,
   subBuckets,
   wallets,
+  ious,
   allTransactions,
   onEditTransaction,
   onNotify,
   onCelebrate,
 }: ActivityViewProps) {
   const masked = settings.privacyBlur;
+  const compact = settings.compactNumbers ?? true;
+  const swipeEnabled = settings.swipeActionsEnabled ?? true;
+  const lowThresh = settings.lowBalanceThreshold ?? 50_000;
   const lang = settings.language;
 
   const [search, setSearch] = useState("");
@@ -77,6 +85,11 @@ export function ActivityView({
     }
     return [...set].sort();
   }, [allTransactions]);
+
+  const netLiquid = useMemo(
+    () => computeNetLiquidSummary(summary.walletStats, ious),
+    [summary.walletStats, ious]
+  );
 
   const typeOptions: Array<{
     id: "all" | TransactionType;
@@ -191,13 +204,15 @@ export function ActivityView({
       toBucketId: tx.toBucketId,
       walletId: tx.walletId,
       toWalletId: tx.toWalletId,
+      adminFee: tx.adminFee,
+      parkingFee: tx.parkingFee,
       note: tx.note,
       tags: tx.tags,
     });
     void triggerHaptic("success");
     scheduleGistAutoSync();
     onCelebrate?.();
-    onNotify?.(`Logged again: ${tx.note || formatIDR(tx.amount, { compact: true })}`);
+    onNotify?.(`Logged again: ${tx.note || formatIDR(tx.amount, { compact, masked })}`);
   };
 
   return (
@@ -212,43 +227,86 @@ export function ActivityView({
         <PageHelpButton page="activity" />
       </header>
 
+      {/* Net Liquid Balance Strip */}
+      <Card className="flex items-center justify-between gap-2 px-4 py-3 text-xs tabular-nums">
+        <div className="min-w-0">
+          <p className="font-semibold text-foreground">{t(lang, "insights.netLiquid")}</p>
+          <p className="truncate text-[11px] text-muted">
+            {formatIDR(netLiquid.walletsTotal, { compact, masked })} +{" "}
+            {formatIDR(netLiquid.owedToMeTotal, { compact, masked })} -{" "}
+            {formatIDR(netLiquid.iOweTotal, { compact, masked })}
+          </p>
+        </div>
+        <p
+          className={cn(
+            "shrink-0 text-sm font-bold",
+            netLiquid.netLiquid < 0 ? "text-danger" : "text-primary"
+          )}
+        >
+          {formatIDR(netLiquid.netLiquid, { compact, masked })}
+        </p>
+      </Card>
+
       {/* Left-Anchored Wallet Magnifier Carousel */}
       <MagnifierCarousel
         items={summary.walletStats}
         getKey={({ wallet }) => wallet.id}
         itemWidthClass="w-[164px]"
-        renderItem={({ wallet, balance }, { isFocused, focusMe }) => (
-          <button
-            type="button"
-            onClick={() => {
-              void triggerHaptic("light");
-              focusMe();
-              setWalletFilter((prev) => (prev === wallet.id ? "all" : wallet.id));
-            }}
-            className={cn(
-              "w-full rounded-2xl border p-3.5 text-left transition-colors duration-150 cursor-pointer",
-              walletFilter === wallet.id
-                ? "border-primary bg-primary/12"
-                : isFocused
-                  ? "border-foreground/20 bg-surface"
-                  : "border-border bg-surface-low"
-            )}
-          >
-            <div className="flex items-center gap-1.5 text-xs text-muted">
-              <Icon
-                name={wallet.icon}
-                size={15}
-                className={walletFilter === wallet.id ? "text-primary" : "text-muted"}
-              />
-              <span className="truncate font-medium text-foreground">
-                {wallet.name}
-              </span>
-            </div>
-            <p className="mt-1.5 truncate text-sm font-bold text-foreground tabular-nums">
-              {formatIDR(balance, { compact: true, masked })}
-            </p>
-          </button>
-        )}
+        renderItem={({ wallet, balance }, { isFocused, focusMe }) => {
+          const isLow = lowThresh > 0 && balance < lowThresh;
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerHaptic("light");
+                focusMe();
+                setWalletFilter((prev) => (prev === wallet.id ? "all" : wallet.id));
+              }}
+              className={cn(
+                "w-full rounded-2xl border p-3.5 text-left transition-colors duration-150 cursor-pointer",
+                walletFilter === wallet.id
+                  ? "border-primary bg-primary/12"
+                  : isLow
+                    ? "border-warning/50 bg-warning/8"
+                    : isFocused
+                      ? "border-foreground/20 bg-surface"
+                      : "border-border bg-surface-low"
+              )}
+            >
+              <div className="flex items-center justify-between gap-1 text-xs text-muted">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <Icon
+                    name={wallet.icon}
+                    size={15}
+                    className={
+                      walletFilter === wallet.id
+                        ? "text-primary"
+                        : isLow
+                          ? "text-warning"
+                          : "text-muted"
+                    }
+                  />
+                  <span className="truncate font-medium text-foreground">
+                    {wallet.name}
+                  </span>
+                </div>
+                {isLow && (
+                  <span className="shrink-0 rounded-full bg-warning/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-warning">
+                    {t(lang, "alerts.low")}
+                  </span>
+                )}
+              </div>
+              <p
+                className={cn(
+                  "mt-1.5 truncate text-sm font-bold tabular-nums",
+                  isLow ? "text-warning" : "text-foreground"
+                )}
+              >
+                {formatIDR(balance, { compact, masked })}
+              </p>
+            </button>
+          );
+        }}
       />
 
       {/* Search & Origin-Aware Category Mini Pop-Up Filters */}
@@ -529,26 +587,40 @@ export function ActivityView({
                 <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
                   {group.label}
                 </h2>
-                <span className="text-[10px] text-muted">
-                  Swipe right = again · left = delete
-                </span>
+                {swipeEnabled && (
+                  <span className="text-[10px] text-muted">
+                    Swipe right = again · left = delete
+                  </span>
+                )}
               </div>
               <Card className="divide-y divide-border/50 p-1">
-                {group.items.map((tx) => (
-                  <SwipeableTransactionRow
-                    key={tx.id}
-                    tx={tx}
-                    bucketMap={bucketMap}
-                    subBucketMap={subBucketMap}
-                    walletMap={walletMap}
-                    masked={masked}
-                    duplicateLabel={t(lang, "activity.again")}
-                    deleteLabel={t(lang, "activity.delete")}
-                    onSelect={onEditTransaction}
-                    onDuplicate={handleDuplicateTx}
-                    onRequestDelete={setPendingDeleteTx}
-                  />
-                ))}
+                {group.items.map((tx) =>
+                  swipeEnabled ? (
+                    <SwipeableTransactionRow
+                      key={tx.id}
+                      tx={tx}
+                      bucketMap={bucketMap}
+                      subBucketMap={subBucketMap}
+                      walletMap={walletMap}
+                      masked={masked}
+                      duplicateLabel={t(lang, "activity.again")}
+                      deleteLabel={t(lang, "activity.delete")}
+                      onSelect={onEditTransaction}
+                      onDuplicate={handleDuplicateTx}
+                      onRequestDelete={setPendingDeleteTx}
+                    />
+                  ) : (
+                    <TransactionRow
+                      key={tx.id}
+                      tx={tx}
+                      bucketMap={bucketMap}
+                      subBucketMap={subBucketMap}
+                      walletMap={walletMap}
+                      masked={masked}
+                      onSelect={onEditTransaction}
+                    />
+                  )
+                )}
               </Card>
             </section>
           ))}

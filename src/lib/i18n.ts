@@ -41,6 +41,13 @@ const DICTIONARY = {
     "home.viewAll": "View all",
     "home.noTransactions": "No transactions yet in this cycle.",
     "home.logExpense": "Log First Expense",
+    "home.currentCycle": "Current",
+
+    // Alerts
+    "alerts.low": "Low",
+    "alerts.title": "Alerts & Warnings",
+    "alerts.below": "is below",
+    "alerts.bucketNearCap": "is nearing or over budget",
 
     // Buckets
     "buckets.title": "Buckets & Split",
@@ -139,6 +146,11 @@ const DICTIONARY = {
     "insights.heatmap": "Daily Spending Heatmap",
     "insights.burnRatePace": "Bucket Burn-Rate Pace",
     "insights.overBudget": "Over budget",
+    "insights.netLiquid": "Net Liquid Balance",
+    "insights.netLiquidDesc": "Accounts + Owed to Me - I Owe",
+    "insights.accounts": "Accounts",
+    "insights.hiddenFees": "Biaya Admin & Parkir",
+    "insights.hiddenFeesDesc": "Monthly transfer, top-up & parking fees",
 
     // Plan
     "plan.title": "Discipline & Plan",
@@ -200,6 +212,9 @@ const DICTIONARY = {
     "quickAdd.walletToWallet": "Wallet to Wallet",
     "quickAdd.linkGoal": "Link to Savings Goal",
     "quickAdd.noGoal": "None",
+    "quickAdd.adminFee": "Biaya Admin",
+    "quickAdd.parkingFee": "Biaya Parkir",
+    "quickAdd.totalDebited": "Total debited:",
 
     // Settings
     "settings.title": "Settings",
@@ -212,10 +227,24 @@ const DICTIONARY = {
     "settings.securityTitle": "Security & App Lock",
     "settings.ocrTitle": "Receipt OCR Engine",
     "settings.fxTitle": "Travel FX Rates",
+    "settings.fxRefreshNow": "Refresh Live Rates",
+    "settings.fxAutoRefresh": "Auto-Refresh Daily",
+    "settings.fxAutoRefreshDesc": "Fetch latest FX rates daily when online",
     "settings.syncTitle": "Cloud Sync",
     "settings.appearance": "Appearance, Feedback & Language",
     "settings.privacyBlur": "Privacy Blur",
     "settings.privacyBlurDesc": "Mask IDR balances across dashboard",
+    "settings.compactNumbers": "Compact IDR Numbers",
+    "settings.compactNumbersDesc": "Show Rp 1,5 jt instead of Rp 1.500.000",
+    "settings.swipeActions": "Activity Swipe Gestures",
+    "settings.swipeActionsDesc": "Swipe right to log again, left to delete",
+    "settings.quickLogAlerts": "Quick Log & Alerts",
+    "settings.defaultWallet": "Default Quick-Log Wallet",
+    "settings.defaultWalletDesc": "Pre-selected source when opening Quick Log",
+    "settings.defaultBucket": "Default Quick-Log Bucket",
+    "settings.defaultBucketDesc": "Pre-selected bucket for new expenses",
+    "settings.lowBalanceTitle": "Low-Balance Alert Threshold",
+    "settings.lowBalanceDesc": "Warn on Home & Activity when an account drops below this amount",
     "settings.haptics": "Tactile Haptics",
     "settings.hapticsDesc": "Subtle vibration on taps and saves",
     "settings.sound": "Micro Sound Rewards",
@@ -271,6 +300,13 @@ const DICTIONARY = {
     "home.viewAll": "Lihat semua",
     "home.noTransactions": "Belum ada transaksi di siklus ini.",
     "home.logExpense": "Catat Pengeluaran Pertama",
+    "home.currentCycle": "Sekarang",
+
+    // Alerts
+    "alerts.low": "Tipis",
+    "alerts.title": "Peringatan",
+    "alerts.below": "di bawah",
+    "alerts.bucketNearCap": "hampir habis / melebihi batas",
 
     // Buckets
     "buckets.title": "Pos & Pembagian",
@@ -369,6 +405,11 @@ const DICTIONARY = {
     "insights.heatmap": "Peta Belanja Harian",
     "insights.burnRatePace": "Laju Penggunaan per Pos",
     "insights.overBudget": "Melebihi batas",
+    "insights.netLiquid": "Saldo Likuid Bersih",
+    "insights.netLiquidDesc": "Rekening + Piutang - Utang",
+    "insights.accounts": "Rekening",
+    "insights.hiddenFees": "Biaya Admin & Parkir",
+    "insights.hiddenFeesDesc": "Akumulasi admin transfer & parkir bulanan",
 
     // Plan
     "plan.title": "Disiplin & Rencana",
@@ -430,6 +471,9 @@ const DICTIONARY = {
     "quickAdd.walletToWallet": "Antar Dompet",
     "quickAdd.linkGoal": "Hubungkan ke Target Tabungan",
     "quickAdd.noGoal": "Tidak Ada",
+    "quickAdd.adminFee": "Biaya Admin",
+    "quickAdd.parkingFee": "Biaya Parkir",
+    "quickAdd.totalDebited": "Total terpotong:",
 
     // Settings
     "settings.title": "Pengaturan",
@@ -442,10 +486,24 @@ const DICTIONARY = {
     "settings.securityTitle": "Keamanan & Kunci Aplikasi",
     "settings.ocrTitle": "Pemindai Struk OCR",
     "settings.fxTitle": "Kurs Valuta Asing",
+    "settings.fxRefreshNow": "Perbarui Kurs Sekarang",
+    "settings.fxAutoRefresh": "Perbarui Otomatis Harian",
+    "settings.fxAutoRefreshDesc": "Ambil kurs terbaru otomatis harian saat online",
     "settings.syncTitle": "Sinkronisasi Cloud",
     "settings.appearance": "Tampilan, Haptik & Bahasa",
     "settings.privacyBlur": "Sembunyikan Saldo",
     "settings.privacyBlurDesc": "Samarkan nominal Rupiah di beranda",
+    "settings.compactNumbers": "Format Angka Ringkas",
+    "settings.compactNumbersDesc": "Tampilkan Rp 1,5 jt daripada Rp 1.500.000",
+    "settings.swipeActions": "Gestur Geser Aktivitas",
+    "settings.swipeActionsDesc": "Geser kanan untuk ulangi, kiri untuk hapus",
+    "settings.quickLogAlerts": "Catat Cepat & Peringatan",
+    "settings.defaultWallet": "Dompet Utama Catat Cepat",
+    "settings.defaultWalletDesc": "Dompet otomatis terpilih saat buka Catat Cepat",
+    "settings.defaultBucket": "Pos Utama Catat Cepat",
+    "settings.defaultBucketDesc": "Pos otomatis terpilih untuk pengeluaran baru",
+    "settings.lowBalanceTitle": "Batas Peringatan Saldo Tipis",
+    "settings.lowBalanceDesc": "Tandai dompet jika saldo turun di bawah batas ini",
     "settings.haptics": "Getar Haptik",
     "settings.hapticsDesc": "Getaran halus saat mengetuk dan menyimpan",
     "settings.sound": "Efek Suara Halus",

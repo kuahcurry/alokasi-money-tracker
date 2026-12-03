@@ -20,7 +20,11 @@ import type {
 } from "@/db/types";
 import { computeCycleSummary, type CycleSummary } from "@/lib/allocator";
 import { getDueRecurringRules } from "@/lib/analytics";
-import { getCycleWindow, type CycleWindow } from "@/lib/cycle";
+import {
+  getCycleWindow,
+  getShiftedCycleWindow,
+  type CycleWindow,
+} from "@/lib/cycle";
 import { syncNativeStatusBar } from "@/lib/native";
 
 export interface AlokasiDataState {
@@ -42,11 +46,12 @@ export interface AlokasiDataState {
   ious: IOURecord[];
   noSpendDays: NoSpendDay[];
   merchantRules: MerchantRule[];
+  currentCycleWindow: CycleWindow | null;
   cycleWindow: CycleWindow | null;
   summary: CycleSummary | null;
 }
 
-export function useAlokasiData(): AlokasiDataState {
+export function useAlokasiData(cycleOffset = 0): AlokasiDataState {
   const [seeded, setSeeded] = useState(false);
 
   useEffect(() => {
@@ -111,10 +116,20 @@ export function useAlokasiData(): AlokasiDataState {
     [buckets]
   );
 
-  const cycleWindow = useMemo(() => {
+  const currentCycleWindow = useMemo(() => {
     if (!settings) return null;
     return getCycleWindow(new Date(), settings.cycleType, settings.paydayDay);
   }, [settings?.cycleType, settings?.paydayDay]);
+
+  const cycleWindow = useMemo(() => {
+    if (!settings) return null;
+    return getShiftedCycleWindow(
+      new Date(),
+      settings.cycleType,
+      settings.paydayDay,
+      cycleOffset
+    );
+  }, [settings?.cycleType, settings?.paydayDay, cycleOffset]);
 
   const cycleTransactions = useMemo(() => {
     if (!cycleWindow) return [];
@@ -149,9 +164,9 @@ export function useAlokasiData(): AlokasiDataState {
   ]);
 
   const dueRecurringRules = useMemo(() => {
-    if (!cycleWindow) return [];
-    return getDueRecurringRules(recurringRules, cycleWindow, new Date());
-  }, [recurringRules, cycleWindow]);
+    if (!currentCycleWindow) return [];
+    return getDueRecurringRules(recurringRules, currentCycleWindow, new Date());
+  }, [recurringRules, currentCycleWindow]);
 
   const ready = Boolean(seeded && settings && cycleWindow && summary);
 
@@ -174,6 +189,7 @@ export function useAlokasiData(): AlokasiDataState {
     ious,
     noSpendDays,
     merchantRules,
+    currentCycleWindow,
     cycleWindow,
     summary,
   };

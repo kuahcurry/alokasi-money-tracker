@@ -19,6 +19,7 @@ import type {
   Wallet,
 } from "@/db/types";
 import type { CycleSummary } from "@/lib/allocator";
+import { getTransactionFees } from "@/lib/allocator";
 import { computeDisciplineStreaks } from "@/lib/analytics";
 import { formatIDR } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
@@ -49,6 +50,8 @@ interface DashboardViewProps {
   allTransactions: Transaction[];
   noSpendDays: NoSpendDay[];
   dueRecurringRules: RecurringRule[];
+  cycleOffset?: number;
+  onChangeCycleOffset?: (next: number) => void;
   showCycleRecapBanner?: boolean;
   onOpenCycleRecap?: () => void;
   onOpenCalculator?: () => void;
@@ -78,6 +81,8 @@ export function DashboardView({
   allTransactions,
   noSpendDays,
   dueRecurringRules,
+  cycleOffset = 0,
+  onChangeCycleOffset,
   showCycleRecapBanner,
   onOpenCycleRecap,
   onOpenCalculator,
@@ -89,6 +94,8 @@ export function DashboardView({
 }: DashboardViewProps) {
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
   const masked = settings.privacyBlur;
+  const compact = settings.compactNumbers ?? true;
+  const lowThresh = settings.lowBalanceThreshold ?? 50_000;
   const lang = settings.language;
   const todayISO = getTodayISO();
 
@@ -96,8 +103,24 @@ export function DashboardView({
     () =>
       cycleTransactions
         .filter((tx) => tx.type === "expense" && tx.date === todayISO)
-        .reduce((sum, tx) => sum + tx.amount, 0),
+        .reduce((sum, tx) => sum + tx.amount + getTransactionFees(tx), 0),
     [cycleTransactions, todayISO]
+  );
+
+  const lowBalanceWallets = useMemo(
+    () =>
+      lowThresh > 0
+        ? summary.walletStats.filter((w) => w.balance < lowThresh)
+        : [],
+    [summary.walletStats, lowThresh]
+  );
+
+  const highUsageBuckets = useMemo(
+    () =>
+      summary.bucketStats.filter(
+        (s) => !s.bucket.isSavingsBucket && s.spentPct >= 85
+      ),
+    [summary.bucketStats]
   );
 
   const streaks = useMemo(
@@ -152,19 +175,6 @@ export function DashboardView({
         </div>
 
         <div className="flex items-center gap-2">
-          {onOpenCalculator && (
-            <button
-              type="button"
-              onClick={() => {
-                void triggerHaptic("light");
-                onOpenCalculator();
-              }}
-              aria-label={t(lang, "tools.calculator")}
-              className="inline-flex size-9 items-center justify-center rounded-full border border-foreground/10 bg-surface text-muted transition-colors duration-150 hover:text-foreground cursor-pointer"
-            >
-              <Icon name="calculate" size={19} />
-            </button>
-          )}
           <PageHelpButton page="home" />
           <button
             type="button"
@@ -192,7 +202,7 @@ export function DashboardView({
       </header>
 
       {/* Payday Cycle-Close Recap Prompt */}
-      {showCycleRecapBanner && onOpenCycleRecap && (
+      {cycleOffset === 0 && showCycleRecapBanner && onOpenCycleRecap && (
         <Card className="flex items-center justify-between gap-3 border-primary/35 bg-primary/10 p-3.5">
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-2xl bg-primary/18 text-primary">
@@ -214,7 +224,7 @@ export function DashboardView({
       )}
 
       {/* Due Recurring Bills Banner */}
-      {dueRecurringRules.length > 0 && (
+      {cycleOffset === 0 && dueRecurringRules.length > 0 && (
         <Card className="flex items-center justify-between gap-3 border-warning/30 bg-warning/10 p-3.5">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-warning">
@@ -259,6 +269,51 @@ export function DashboardView({
 
       {/* Hero Allowance Card */}
       <Card className="glass-hero space-y-4 p-5">
+        {onChangeCycleOffset && (
+          <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2.5 text-xs">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Previous cycle"
+                onClick={() => {
+                  void triggerHaptic("light");
+                  onChangeCycleOffset(cycleOffset - 1);
+                }}
+                className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-surface-high text-muted hover:text-foreground cursor-pointer"
+              >
+                <Icon name="chevron_left" size={16} />
+              </button>
+              <span className="font-semibold text-foreground tabular-nums">
+                {summary.cycle.label}
+              </span>
+              <button
+                type="button"
+                aria-label="Next cycle"
+                disabled={cycleOffset >= 0}
+                onClick={() => {
+                  void triggerHaptic("light");
+                  onChangeCycleOffset(Math.min(0, cycleOffset + 1));
+                }}
+                className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-surface-high text-muted hover:text-foreground disabled:opacity-35 cursor-pointer"
+              >
+                <Icon name="chevron_right" size={16} />
+              </button>
+            </div>
+            {cycleOffset < 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  void triggerHaptic("light");
+                  onChangeCycleOffset(0);
+                }}
+                className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary cursor-pointer"
+              >
+                {t(lang, "home.currentCycle")}
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-muted">
@@ -279,7 +334,7 @@ export function DashboardView({
               {t(lang, "home.safePerDay")}
             </p>
             <p className="text-sm font-bold text-primary tabular-nums">
-              {formatIDR(summary.safeToSpendPerDay, { compact: true, masked })}
+              {formatIDR(summary.safeToSpendPerDay, { compact, masked })}
             </p>
           </div>
         </div>
@@ -288,9 +343,9 @@ export function DashboardView({
           <div className="flex items-center justify-between text-xs text-muted tabular-nums">
             <span>
               {t(lang, "home.spent")}{" "}
-              {formatIDR(summary.totalSpent, { compact: true, masked })}{" "}
+              {formatIDR(summary.totalSpent, { compact, masked })}{" "}
               {t(lang, "home.of")}{" "}
-              {formatIDR(summary.totalAvailable, { compact: true, masked })}
+              {formatIDR(summary.totalAvailable, { compact, masked })}
             </span>
             <span>
               {Math.round(summary.cycle.progressPct)}% {t(lang, "home.cycleElapsed")}
@@ -313,7 +368,7 @@ export function DashboardView({
             <div>
               <p className="text-muted">{t(settings.language, "home.target")}</p>
               <p className="mt-0.5 font-semibold text-foreground tabular-nums">
-                {formatIDR(summary.grossAllowance, { compact: true, masked })}
+                {formatIDR(summary.grossAllowance, { compact, masked })}
               </p>
             </div>
             <div>
@@ -324,9 +379,9 @@ export function DashboardView({
               </p>
               <p className="mt-0.5 font-semibold text-foreground tabular-nums">
                 {settings.fixedFirstMode
-                  ? formatIDR(summary.fixedTotal, { compact: true, masked })
+                  ? formatIDR(summary.fixedTotal, { compact, masked })
                   : formatIDR(summary.totalExtraIncome, {
-                      compact: true,
+                      compact,
                       signed: true,
                       masked,
                     })}
@@ -355,7 +410,8 @@ export function DashboardView({
       </Card>
 
       {/* Daily Pulse Strip: Today Spend · Pace Streak · 1-Tap No-Spend */}
-      <div className="grid grid-cols-3 gap-2">
+      {cycleOffset === 0 && (
+        <div className="grid grid-cols-3 gap-2">
         <button
           type="button"
           onClick={() => {
@@ -431,7 +487,8 @@ export function DashboardView({
             {streaks.isTodayNoSpend ? t(lang, "home.active") : t(lang, "home.markDay")}
           </span>
         </button>
-      </div>
+        </div>
+      )}
 
       {/* Quick Tools: Money Calculator & Can I Afford It? */}
       {(onOpenCalculator || onOpenAffordability) && (
@@ -485,40 +542,96 @@ export function DashboardView({
           items={summary.walletStats}
           getKey={({ wallet }) => wallet.id}
           itemWidthClass="w-[156px]"
-          renderItem={({ wallet, balance }, { isFocused, focusMe }) => (
-            <button
-              type="button"
-              onClick={() => {
-                void triggerHaptic("light");
-                if (isFocused) {
-                  onNavigateTab("activity");
-                } else {
-                  focusMe();
-                }
-              }}
-              className={cn(
-                "w-full rounded-2xl border p-3 text-left transition-colors duration-150 cursor-pointer",
-                isFocused
-                  ? "border-primary/40 bg-surface"
-                  : "border-border bg-surface-low"
-              )}
-            >
-              <div className="flex items-center gap-1.5 text-xs text-muted">
-                <Icon
-                  name={wallet.icon}
-                  size={15}
-                  className={isFocused ? "text-primary" : "text-muted"}
-                />
-                <span className="truncate font-medium text-foreground">
-                  {wallet.name}
-                </span>
-              </div>
-              <p className="mt-1.5 truncate text-sm font-bold text-foreground tabular-nums">
-                {formatIDR(balance, { compact: true, masked })}
-              </p>
-            </button>
-          )}
+          renderItem={({ wallet, balance }, { isFocused, focusMe }) => {
+            const isLow = lowThresh > 0 && balance < lowThresh;
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  void triggerHaptic("light");
+                  if (isFocused) {
+                    onNavigateTab("activity");
+                  } else {
+                    focusMe();
+                  }
+                }}
+                className={cn(
+                  "w-full rounded-2xl border p-3 text-left transition-colors duration-150 cursor-pointer",
+                  isLow
+                    ? "border-warning/50 bg-warning/8"
+                    : isFocused
+                      ? "border-primary/40 bg-surface"
+                      : "border-border bg-surface-low"
+                )}
+              >
+                <div className="flex items-center justify-between gap-1 text-xs text-muted">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <Icon
+                      name={wallet.icon}
+                      size={15}
+                      className={
+                        isLow ? "text-warning" : isFocused ? "text-primary" : "text-muted"
+                      }
+                    />
+                    <span className="truncate font-medium text-foreground">
+                      {wallet.name}
+                    </span>
+                  </div>
+                  {isLow && (
+                    <span className="shrink-0 rounded-full bg-warning/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-warning">
+                      {t(lang, "alerts.low")}
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={cn(
+                    "mt-1.5 truncate text-sm font-bold tabular-nums",
+                    isLow ? "text-warning" : "text-foreground"
+                  )}
+                >
+                  {formatIDR(balance, { compact, masked })}
+                </p>
+              </button>
+            );
+          }}
         />
+      )}
+
+      {/* Low-Balance & Bucket Threshold Alerts */}
+      {cycleOffset === 0 && (lowBalanceWallets.length > 0 || highUsageBuckets.length > 0) && (
+        <Card className="space-y-2 border-warning/35 bg-warning/8 p-3.5 text-xs">
+          <div className="flex items-center gap-1.5 font-semibold text-warning">
+            <Icon name="notifications_active" size={15} />
+            <span>{t(lang, "alerts.title")}</span>
+          </div>
+          <div className="space-y-1 text-foreground">
+            {lowBalanceWallets.map(({ wallet, balance }) => (
+              <p key={wallet.id} className="flex items-center justify-between tabular-nums">
+                <span className="truncate">
+                  {wallet.name} {t(lang, "alerts.below")} {formatIDR(lowThresh, { compact: true, masked })}
+                </span>
+                <span className="shrink-0 font-semibold text-warning">
+                  {formatIDR(balance, { compact, masked })}
+                </span>
+              </p>
+            ))}
+            {highUsageBuckets.map((stat) => (
+              <p key={stat.bucket.id} className="flex items-center justify-between tabular-nums">
+                <span className="truncate">
+                  {stat.bucket.name} {t(lang, "alerts.bucketNearCap")}
+                </span>
+                <span
+                  className={cn(
+                    "shrink-0 font-semibold",
+                    stat.spentPct >= 100 ? "text-danger" : "text-warning"
+                  )}
+                >
+                  {Math.round(stat.spentPct)}%
+                </span>
+              </p>
+            ))}
+          </div>
+        </Card>
       )}
 
       {/* Stacked Allocation Ratio Bar */}
@@ -578,12 +691,7 @@ export function DashboardView({
         <div className="space-y-2.5">
           {summary.bucketStats.map((stat) => {
             const token = BUCKET_COLOR_TOKENS[stat.bucket.color];
-            const fillHex =
-              stat.status === "over"
-                ? "#EF4444"
-                : stat.status === "warn90" || stat.status === "warn75"
-                  ? "#F59E0B"
-                  : token.hex;
+            const fillHex = token.hex;
             const fillPct = Math.min(100, Math.max(0, stat.spentPct));
             const roundedBucketPct = Math.round(stat.bucket.percentage * 10) / 10;
 
@@ -639,7 +747,7 @@ export function DashboardView({
                         {formatIDR(stat.remaining, { masked })}
                       </p>
                       <p className="mt-0.5 whitespace-nowrap text-[11px] text-muted tabular-nums">
-                        {formatIDR(stat.safePerDay, { compact: true, masked })}/d
+                        {formatIDR(stat.safePerDay, { compact, masked })}/d
                       </p>
                     </div>
                   </div>
@@ -647,9 +755,9 @@ export function DashboardView({
                   <div className="mt-3 space-y-1 border-t border-foreground/10 pt-2 text-xs tabular-nums">
                     <div className="flex items-center justify-between gap-2">
                       <p className="min-w-0 truncate text-muted">
-                        {formatIDR(stat.spent, { compact: true, masked })}{" "}
+                        {formatIDR(stat.spent, { compact, masked })}{" "}
                         {t(lang, "home.of")}{" "}
-                        {formatIDR(stat.available, { compact: true, masked })}
+                        {formatIDR(stat.available, { compact, masked })}
                         {stat.transfersNet !== 0 && (
                           <span
                             className={cn(
@@ -660,7 +768,7 @@ export function DashboardView({
                             {" "}
                             · Moved{" "}
                             {formatIDR(stat.transfersNet, {
-                              compact: true,
+                              compact,
                               signed: true,
                               masked,
                             })}

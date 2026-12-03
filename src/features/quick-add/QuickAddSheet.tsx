@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Switch from "@radix-ui/react-switch";
-import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Icon } from "@/components/ui/Icon";
@@ -8,6 +7,7 @@ import {
   IconPicker,
   inferIconCategoryFromName,
 } from "@/components/ui/IconPicker";
+import { MagnifierCarousel } from "@/components/ui/MagnifierCarousel";
 import { Sheet } from "@/components/ui/Sheet";
 import { SlidingSegmentedControl } from "@/components/ui/SlidingSegmentedControl";
 import {
@@ -163,6 +163,12 @@ function QuickAddSheetInner({
   const [patunganFriends, setPatunganFriends] = useState("");
   const [patunganCreateIou, setPatunganCreateIou] = useState(true);
 
+  // Optional Admin Fee & Parkir Toggles
+  const [showAdminFee, setShowAdminFee] = useState(false);
+  const [adminFeeRaw, setAdminFeeRaw] = useState("");
+  const [showParkingFee, setShowParkingFee] = useState(false);
+  const [parkingFeeRaw, setParkingFeeRaw] = useState("");
+
   // Merchant Auto-Categorizer
   const [manualBucketPicked, setManualBucketPicked] = useState(false);
   const [matchedRuleBucket, setMatchedRuleBucket] = useState<string | null>(null);
@@ -228,6 +234,12 @@ function QuickAddSheetInner({
       setTagDraft("");
       setReceiptImage(editingTx.receiptImage);
       setWalletId(editingTx.walletId);
+      const hasAdmin = Boolean(editingTx.adminFee && editingTx.adminFee > 0);
+      const hasParking = Boolean(editingTx.parkingFee && editingTx.parkingFee > 0);
+      setShowAdminFee(hasAdmin);
+      setAdminFeeRaw(hasAdmin ? String(editingTx.adminFee) : "");
+      setShowParkingFee(hasParking);
+      setParkingFeeRaw(hasParking ? String(editingTx.parkingFee) : "");
 
       if (editingTx.type === "expense") {
         setTab("expense");
@@ -279,15 +291,34 @@ function QuickAddSheetInner({
     setDeleteTxConfirmOpen(false);
     setPendingDeleteTpl(null);
     setTransferKind("bucket");
+    setShowAdminFee(false);
+    setAdminFeeRaw("");
+    setShowParkingFee(false);
+    setParkingFeeRaw("");
 
-    const defaultBucket = initialBucketId ?? activeBuckets[0]?.id ?? "";
+    const preferredBucket =
+      settings.defaultQuickAddBucketId &&
+      activeBuckets.some((b) => b.id === settings.defaultQuickAddBucketId)
+        ? settings.defaultQuickAddBucketId
+        : undefined;
+    const defaultBucket =
+      initialBucketId ?? preferredBucket ?? activeBuckets[0]?.id ?? "";
+    const preferredWallet =
+      settings.defaultQuickAddWalletId &&
+      wallets.some((w) => w.id === settings.defaultQuickAddWalletId)
+        ? settings.defaultQuickAddWalletId
+        : undefined;
+    const defaultWallet = preferredWallet ?? wallets[0]?.id ?? "";
+
     setBucketId(defaultBucket);
     setSubBucketId(undefined);
-    setWalletId(wallets[0]?.id ?? "");
+    setWalletId(defaultWallet);
     setToBucketId(
       activeBuckets.find((b) => b.id !== defaultBucket)?.id ?? defaultBucket
     );
-    setToWalletId(wallets[1]?.id ?? wallets[0]?.id ?? "");
+    setToWalletId(
+      wallets.find((w) => w.id !== defaultWallet)?.id ?? defaultWallet
+    );
   }, [
     open,
     editingTx,
@@ -297,6 +328,8 @@ function QuickAddSheetInner({
     initialNote,
     activeBuckets,
     wallets,
+    settings.defaultQuickAddBucketId,
+    settings.defaultQuickAddWalletId,
   ]);
 
   const parsedAmount = useMemo(() => {
@@ -306,6 +339,16 @@ function QuickAddSheetInner({
     }
     return parseIDRInput(expr);
   }, [fxCurrency, foreignAmountRaw, fxRates, expr]);
+
+  const parsedAdminFee = useMemo(
+    () => (showAdminFee ? parseIDRInput(adminFeeRaw) : 0),
+    [showAdminFee, adminFeeRaw]
+  );
+
+  const parsedParkingFee = useMemo(
+    () => (showParkingFee ? parseIDRInput(parkingFeeRaw) : 0),
+    [showParkingFee, parkingFeeRaw]
+  );
 
   const bucketRemainingMap = useMemo(
     () => new Map(summary.bucketStats.map((s) => [s.bucket.id, s.remaining])),
@@ -563,6 +606,10 @@ function QuickAddSheetInner({
       }
 
       if (res.amount > 0) setExpr(String(res.amount));
+      if (res.adminFee && res.adminFee > 0) {
+        setShowAdminFee(true);
+        setAdminFeeRaw(String(Math.round(res.adminFee)));
+      }
       if (res.merchant && (opts?.overwriteNote || !note.trim())) {
         setNote(res.merchant);
       }
@@ -713,6 +760,12 @@ function QuickAddSheetInner({
         toBucketId: type === "bucket_transfer" ? toBucketId : undefined,
         walletId,
         toWalletId: type === "wallet_transfer" ? toWalletId : undefined,
+        adminFee:
+          (type === "expense" || type === "wallet_transfer") && parsedAdminFee > 0
+            ? parsedAdminFee
+            : undefined,
+        parkingFee:
+          type === "expense" && parsedParkingFee > 0 ? parsedParkingFee : undefined,
         note: finalNote,
         tags,
         receiptImage,
@@ -821,11 +874,7 @@ function QuickAddSheetInner({
           </div>
         }
       >
-        <Tabs.Root
-          value={tab}
-          onValueChange={(v) => setTab(v as "expense" | "income" | "transfer")}
-          className="space-y-3.5"
-        >
+        <div className="space-y-3.5">
           <SlidingSegmentedControl
             value={tab}
             onChange={setTab}
@@ -1071,7 +1120,8 @@ function QuickAddSheetInner({
           )}
 
           {/* Tab-Specific Selectors */}
-          <Tabs.Content value="expense" className="space-y-3 outline-none">
+          {tab === "expense" && (
+            <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <span className="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -1397,9 +1447,11 @@ function QuickAddSheetInner({
                 ))}
               </div>
             )}
-          </Tabs.Content>
+            </div>
+          )}
 
-          <Tabs.Content value="income" className="space-y-3 outline-none">
+          {tab === "income" && (
+            <div className="space-y-3">
             <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-border bg-surface-high p-1">
               <button
                 type="button"
@@ -1490,9 +1542,11 @@ function QuickAddSheetInner({
                 )}
               </>
             )}
-          </Tabs.Content>
+            </div>
+          )}
 
-          <Tabs.Content value="transfer" className="space-y-3 outline-none">
+          {tab === "transfer" && (
+            <div className="space-y-3">
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
@@ -1651,7 +1705,132 @@ function QuickAddSheetInner({
                 </div>
               </div>
             )}
-          </Tabs.Content>
+            </div>
+          )}
+
+          {/* Optional Biaya Admin & Parkir Toggles */}
+          {(tab === "expense" || (tab === "transfer" && transferKind === "wallet")) && (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void triggerHaptic("light");
+                    setShowAdminFee((v) => !v);
+                  }}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                    showAdminFee
+                      ? "border-warning/50 bg-warning/15 text-warning"
+                      : "border-border bg-surface-high text-muted hover:text-foreground"
+                  )}
+                >
+                  <Icon name={showAdminFee ? "check_circle" : "add"} size={13} />
+                  <span>{t(lang, "quickAdd.adminFee")}</span>
+                </button>
+
+                {tab === "expense" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void triggerHaptic("light");
+                      setShowParkingFee((v) => !v);
+                    }}
+                    className={cn(
+                      "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
+                      showParkingFee
+                        ? "border-info/50 bg-info/15 text-info"
+                        : "border-border bg-surface-high text-muted hover:text-foreground"
+                    )}
+                  >
+                    <Icon name={showParkingFee ? "check_circle" : "add"} size={13} />
+                    <span>{t(lang, "quickAdd.parkingFee")}</span>
+                  </button>
+                )}
+
+                {(parsedAdminFee > 0 || (tab === "expense" && parsedParkingFee > 0)) &&
+                  parsedAmount > 0 && (
+                    <span className="ml-auto text-[11px] font-semibold text-muted tabular-nums">
+                      {t(lang, "quickAdd.totalDebited")}{" "}
+                      <span className="text-foreground">
+                        {formatIDR(
+                          parsedAmount +
+                            parsedAdminFee +
+                            (tab === "expense" ? parsedParkingFee : 0),
+                          { compact: true, masked }
+                        )}
+                      </span>
+                    </span>
+                  )}
+              </div>
+
+              {showAdminFee && (
+                <div className="flex items-center gap-2 rounded-2xl border border-warning/30 bg-warning/8 px-3 py-2">
+                  <Icon name="receipt" size={15} className="shrink-0 text-warning" />
+                  <span className="shrink-0 text-[11px] font-semibold text-foreground">
+                    {t(lang, "quickAdd.adminFee")}
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={adminFeeRaw}
+                    onChange={(e) => setAdminFeeRaw(e.target.value)}
+                    placeholder="2500"
+                    className="min-w-0 flex-1 rounded-xl border border-border bg-surface px-2.5 py-1 text-right text-xs font-semibold text-foreground tabular-nums outline-none focus:border-warning"
+                  />
+                  <div className="flex shrink-0 items-center gap-1">
+                    {[
+                      { label: "1rb", val: "1000" },
+                      { label: "2.5rb", val: "2500" },
+                      { label: "6.5rb", val: "6500" },
+                    ].map((preset) => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        onClick={() => setAdminFeeRaw(preset.val)}
+                        className="rounded-lg border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-muted hover:text-foreground cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {showParkingFee && tab === "expense" && (
+                <div className="flex items-center gap-2 rounded-2xl border border-info/30 bg-info/8 px-3 py-2">
+                  <Icon name="local_parking" size={15} className="shrink-0 text-info" />
+                  <span className="shrink-0 text-[11px] font-semibold text-foreground">
+                    {t(lang, "quickAdd.parkingFee")}
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={parkingFeeRaw}
+                    onChange={(e) => setParkingFeeRaw(e.target.value)}
+                    placeholder="2000"
+                    className="min-w-0 flex-1 rounded-xl border border-border bg-surface px-2.5 py-1 text-right text-xs font-semibold text-foreground tabular-nums outline-none focus:border-info"
+                  />
+                  <div className="flex shrink-0 items-center gap-1">
+                    {[
+                      { label: "2rb", val: "2000" },
+                      { label: "3rb", val: "3000" },
+                      { label: "5rb", val: "5000" },
+                    ].map((preset) => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        onClick={() => setParkingFeeRaw(preset.val)}
+                        className="rounded-lg border border-border bg-surface px-1.5 py-0.5 text-[10px] font-medium text-muted hover:text-foreground cursor-pointer"
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Wallet Pills + Note + Date */}
           {!(tab === "transfer" && transferKind === "wallet") && (
@@ -1675,19 +1854,19 @@ function QuickAddSheetInner({
             </div>
           )}
 
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-5 gap-2">
             <input
               type="text"
               value={note}
               onChange={(e) => handleNoteChange(e.target.value)}
               placeholder={t(lang, "quickAdd.notePlaceholder")}
-              className="col-span-2 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
+              className="col-span-3 min-w-0 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
             />
             <input
               type="date"
               value={date}
               onChange={(e) => setDate(e.target.value)}
-              className="rounded-2xl border border-border bg-surface-high px-2.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
+              className="col-span-2 min-w-0 rounded-2xl border border-border bg-surface-high px-3 py-2.5 text-xs text-foreground outline-none focus:border-primary"
             />
           </div>
 
@@ -1712,30 +1891,37 @@ function QuickAddSheetInner({
             </div>
           )}
 
-          {/* Tags */}
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            {Array.from(new Set([...PRESET_TAGS, ...tags])).map((tag) => {
-              const active = tags.includes(tag);
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() =>
-                    setTags((prev) =>
-                      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
-                    )
-                  }
-                  className={cn(
-                    "shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer",
-                    active
-                      ? "border-primary bg-primary/15 text-primary"
-                      : "border-border bg-surface-high text-muted"
-                  )}
-                >
-                  #{tag}
-                </button>
-              );
-            })}
+          {/* Hashtag Magnifier Carousel */}
+          <div className="flex items-center gap-2">
+            <MagnifierCarousel
+              items={Array.from(new Set([...PRESET_TAGS, ...tags]))}
+              getKey={(tag) => tag}
+              itemWidthClass="w-auto"
+              alignClass="items-center"
+              trailingSpacerClass="w-[24%] shrink-0"
+              className="min-w-0 flex-1"
+              renderItem={(tag) => {
+                const active = tags.includes(tag);
+                return (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTags((prev) =>
+                        prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
+                      )
+                    }
+                    className={cn(
+                      "rounded-full border px-2.5 py-1 text-[11px] font-medium cursor-pointer",
+                      active
+                        ? "border-primary bg-primary/15 text-primary"
+                        : "border-border bg-surface-high text-muted"
+                    )}
+                  >
+                    #{tag}
+                  </button>
+                );
+              }}
+            />
             <input
               type="text"
               value={tagDraft}
@@ -1770,7 +1956,7 @@ function QuickAddSheetInner({
                   : t(lang, "quickAdd.saveEntry")}
             </span>
           </Button>
-        </Tabs.Root>
+        </div>
       </Sheet>
 
       {/* Receipt Zoom Sheet */}

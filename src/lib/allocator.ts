@@ -11,6 +11,20 @@ import { getTodayISO } from "./utils";
 
 export type BucketHealthStatus = "ok" | "warn75" | "warn90" | "over";
 
+export function getTransactionFees(
+  tx: Pick<Transaction, "adminFee" | "parkingFee">
+): number {
+  const admin =
+    typeof tx.adminFee === "number" && Number.isFinite(tx.adminFee) && tx.adminFee > 0
+      ? Math.round(tx.adminFee)
+      : 0;
+  const parking =
+    typeof tx.parkingFee === "number" && Number.isFinite(tx.parkingFee) && tx.parkingFee > 0
+      ? Math.round(tx.parkingFee)
+      : 0;
+  return admin + parking;
+}
+
 export interface SubBucketStat {
   subBucket: SubBucket;
   allocated: number;
@@ -285,22 +299,24 @@ export function computeCycleSummary(params: {
     const txAmount = Math.max(0, Math.round(tx.amount));
 
     if (tx.type === "expense") {
+      const fees = getTransactionFees(tx);
       if (tx.splits && tx.splits.length > 0) {
-        for (const split of tx.splits) {
-          const splitAmt = Math.max(0, Math.round(split.amount));
+        tx.splits.forEach((split, idx) => {
+          const splitAmt = Math.max(0, Math.round(split.amount)) + (idx === 0 ? fees : 0);
           spentByBucket[split.bucketId] = (spentByBucket[split.bucketId] ?? 0) + splitAmt;
           addDaySpend(split.bucketId, tx.date, splitAmt);
           if (split.subBucketId) {
             spentBySubBucket[split.subBucketId] =
               (spentBySubBucket[split.subBucketId] ?? 0) + splitAmt;
           }
-        }
+        });
       } else if (tx.bucketId) {
-        spentByBucket[tx.bucketId] = (spentByBucket[tx.bucketId] ?? 0) + txAmount;
-        addDaySpend(tx.bucketId, tx.date, txAmount);
+        const totalExpense = txAmount + fees;
+        spentByBucket[tx.bucketId] = (spentByBucket[tx.bucketId] ?? 0) + totalExpense;
+        addDaySpend(tx.bucketId, tx.date, totalExpense);
         if (tx.subBucketId) {
           spentBySubBucket[tx.subBucketId] =
-            (spentBySubBucket[tx.subBucketId] ?? 0) + txAmount;
+            (spentBySubBucket[tx.subBucketId] ?? 0) + totalExpense;
         }
       }
     } else if (tx.type === "extra_income") {
@@ -445,12 +461,13 @@ export function computeCycleSummary(params: {
   }
   for (const tx of allTransactions) {
     const amt = Math.max(0, Math.round(tx.amount));
+    const fees = getTransactionFees(tx);
     if (tx.type === "expense") {
-      walletBalances[tx.walletId] = (walletBalances[tx.walletId] ?? 0) - amt;
+      walletBalances[tx.walletId] = (walletBalances[tx.walletId] ?? 0) - amt - fees;
     } else if (tx.type === "extra_income") {
       walletBalances[tx.walletId] = (walletBalances[tx.walletId] ?? 0) + amt;
     } else if (tx.type === "wallet_transfer") {
-      walletBalances[tx.walletId] = (walletBalances[tx.walletId] ?? 0) - amt;
+      walletBalances[tx.walletId] = (walletBalances[tx.walletId] ?? 0) - amt - fees;
       if (tx.toWalletId) {
         walletBalances[tx.toWalletId] = (walletBalances[tx.toWalletId] ?? 0) + amt;
       }

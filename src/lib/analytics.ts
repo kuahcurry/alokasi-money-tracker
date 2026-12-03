@@ -1,16 +1,21 @@
 import type {
   AppSettings,
+  IOURecord,
   NoSpendDay,
   RecurringRule,
   SavingsGoal,
   Transaction,
   WishlistItem,
 } from "@/db/types";
-import type { CycleSummary } from "./allocator";
+import { getTransactionFees, type CycleSummary, type WalletStat } from "./allocator";
 import { formatIDR } from "./currency";
 import type { CycleWindow } from "./cycle";
 import { BUCKET_COLOR_TOKENS, type BucketColorKey } from "./tokens";
 import { getTodayISO } from "./utils";
+
+function getExpenseTotal(tx: Transaction): number {
+  return Math.max(0, Math.round(tx.amount)) + getTransactionFees(tx);
+}
 
 export interface DonutSlice {
   bucketId: string;
@@ -81,7 +86,7 @@ export function computeDailySpendMap(
     if (tx.type !== "expense" || !tx.date.startsWith(monthPrefix)) continue;
     const prev = spendByDate.get(tx.date) ?? { spent: 0, count: 0 };
     spendByDate.set(tx.date, {
-      spent: prev.spent + tx.amount,
+      spent: prev.spent + getExpenseTotal(tx),
       count: prev.count + 1,
     });
   }
@@ -163,7 +168,7 @@ export function computeMonthlyTrends(
     let extraIncome = 0;
     for (const tx of allTransactions) {
       if (!tx.date.startsWith(monthKey)) continue;
-      if (tx.type === "expense") spent += tx.amount;
+      if (tx.type === "expense") spent += getExpenseTotal(tx);
       else if (tx.type === "extra_income") extraIncome += tx.amount;
     }
 
@@ -196,11 +201,12 @@ export function computeTopTags(transactions: Transaction[]): TagStat[] {
   const map = new Map<string, { count: number; total: number }>();
   for (const tx of transactions) {
     if (tx.type !== "expense" || !tx.tags?.length) continue;
+    const txTotal = getExpenseTotal(tx);
     for (const rawTag of tx.tags) {
       const tag = rawTag.trim().toLowerCase();
       if (!tag) continue;
       const prev = map.get(tag) ?? { count: 0, total: 0 };
-      map.set(tag, { count: prev.count + 1, total: prev.total + tx.amount });
+      map.set(tag, { count: prev.count + 1, total: prev.total + txTotal });
     }
   }
 
@@ -289,7 +295,7 @@ export function computeDisciplineStreaks(
   const dailySpend = new Map<string, number>();
   for (const tx of allTransactions) {
     if (tx.type !== "expense") continue;
-    dailySpend.set(tx.date, (dailySpend.get(tx.date) ?? 0) + tx.amount);
+    dailySpend.set(tx.date, (dailySpend.get(tx.date) ?? 0) + getExpenseTotal(tx));
   }
 
   let streak = 0;
@@ -788,4 +794,104 @@ export function formatMonthlyReportText(
     ...report.conclusions.map((c) => `- ${c}`),
   ];
   return lines.join("\n");
+}
+
+export interface HiddenFeesSummary {
+  adminFeeTotal: number;
+  adminFeeCount: number;
+  parkingFeeTotal: number;
+  parkingFeeCount: number;
+  combinedTotal: number;
+  totalTxWithFees: number;
+  pctOfCycleSpend: number;
+}
+
+export function computeHiddenFeesSummary(
+  cycleTransactions: Transaction[],
+  totalCycleSpend: number
+): HiddenFeesSummary {
+  let adminFeeTotal = 0;
+  let adminFeeCount = 0;
+  let parkingFeeTotal = 0;
+  let parkingFeeCount = 0;
+  let totalTxWithFees = 0;
+
+  for (const tx of cycleTransactions) {
+    if (tx.type !== "expense" && tx.type !== "wallet_transfer") continue;
+    const admin =
+      typeof tx.adminFee === "number" && Number.isFinite(tx.adminFee) && tx.adminFee > 0
+        ? Math.round(tx.adminFee)
+        : 0;
+    const parking =
+      tx.type === "expense" &&
+      typeof tx.parkingFee === "number" &&
+      Number.isFinite(tx.parkingFee) &&
+      tx.parkingFee > 0
+        ? Math.round(tx.parkingFee)
+        : 0;
+
+    if (admin > 0) {
+      adminFeeTotal += admin;
+      adminFeeCount += 1;
+    }
+    if (parking > 0) {
+      parkingFeeTotal += parking;
+      parkingFeeCount += 1;
+    }
+    if (admin > 0 || parking > 0) {
+      totalTxWithFees += 1;
+    }
+  }
+
+  const combinedTotal = adminFeeTotal + parkingFeeTotal;
+  const pctOfCycleSpend =
+    totalCycleSpend > 0
+      ? Math.round((combinedTotal / totalCycleSpend) * 1000) / 10
+      : 0;
+
+  return {
+    adminFeeTotal,
+    adminFeeCount,
+    parkingFeeTotal,
+    parkingFeeCount,
+    combinedTotal,
+    totalTxWithFees,
+    pctOfCycleSpend,
+  };
+}
+
+export interface NetLiquidSummary {
+  walletsTotal: number;
+  owedToMeTotal: number;
+  iOweTotal: number;
+  netLiquid: number;
+}
+
+export function computeNetLiquidSummary(
+  walletStats: WalletStat[],
+  ious: IOURecord[]
+): NetLiquidSummary {
+  const walletsTotal = walletStats.reduce(
+    (sum, item) => sum + Math.round(item.balance),
+    0
+  );
+  let owedToMeTotal = 0;
+  let iOweTotal = 0;
+
+  for (const iou of ious) {
+    if (iou.status !== "open") continue;
+    const amt = Math.max(0, Math.round(iou.amount));
+    if (iou.direction === "owed_to_me") {
+      owedToMeTotal += amt;
+    } else if (iou.direction === "i_owe") {
+      iOweTotal += amt;
+    }
+  }
+
+  return {
+    walletsTotal,
+    owedToMeTotal,
+    iOweTotal,
+    netLiquid: walletsTotal + owedToMeTotal - iOweTotal,
+  };
 }

@@ -29,6 +29,13 @@ export interface AppSettings {
   ocrEngine?: "offline" | "gemini";
   geminiApiKey?: string;
   fxRates?: Record<string, number>;
+  fxUpdatedAt?: number;
+  fxAutoRefresh?: boolean;
+  defaultQuickAddWalletId?: string;
+  defaultQuickAddBucketId?: string;
+  compactNumbers?: boolean;
+  swipeActionsEnabled?: boolean;
+  lowBalanceThreshold?: number;
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   supabaseEmail?: string;
@@ -114,6 +121,8 @@ export interface Transaction {
   toBucketId?: string;
   walletId: string;
   toWalletId?: string;
+  adminFee?: number;
+  parkingFee?: number;
   note: string;
   tags: string[];
   receiptImage?: string;

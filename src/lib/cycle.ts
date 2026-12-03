@@ -108,3 +108,22 @@ export function getCycleWindow(
     progressPct,
   };
 }
+
+export function getShiftedCycleWindow(
+  nowInput: Date,
+  cycleType: CycleType,
+  paydayDay = 1,
+  offset = 0
+): CycleWindow {
+  let win = getCycleWindow(nowInput, cycleType, paydayDay);
+  if (offset >= 0) return win;
+
+  const steps = Math.min(36, Math.abs(Math.trunc(offset)));
+  for (let i = 0; i < steps; i++) {
+    const [y, m, d] = win.startDate.split("-").map(Number);
+    if (!y || !m || !d) break;
+    const prevLastDay = new Date(y, m - 1, d - 1);
+    win = getCycleWindow(prevLastDay, cycleType, paydayDay);
+  }
+  return win;
+}

@@ -10,6 +10,7 @@ import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
 import type {
   AppSettings,
+  IOURecord,
   NoSpendDay,
   Transaction,
   WishlistItem,
@@ -18,12 +19,15 @@ import type { CycleSummary } from "@/lib/allocator";
 import {
   computeBucketDonutData,
   computeFinancialHealthReport,
+  computeHiddenFeesSummary,
   computeMonthlyTrends,
   computeMonthlyWrapped,
+  computeNetLiquidSummary,
   computeTopTags,
   formatMonthlyReportText,
 } from "@/lib/analytics";
 import { formatIDR } from "@/lib/currency";
+import { triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
 import { cn, formatShortDate } from "@/lib/utils";
@@ -35,6 +39,9 @@ interface InsightsViewProps {
   allTransactions: Transaction[];
   noSpendDays: NoSpendDay[];
   wishlistItems: WishlistItem[];
+  ious: IOURecord[];
+  cycleOffset?: number;
+  onChangeCycleOffset?: (next: number) => void;
 }
 
 export function InsightsView({
@@ -44,8 +51,12 @@ export function InsightsView({
   allTransactions,
   noSpendDays,
   wishlistItems,
+  ious,
+  cycleOffset = 0,
+  onChangeCycleOffset,
 }: InsightsViewProps) {
   const masked = settings.privacyBlur;
+  const compact = settings.compactNumbers ?? true;
   const lang = settings.language;
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
@@ -62,6 +73,14 @@ export function InsightsView({
   const wrapped = useMemo(
     () => computeMonthlyWrapped(summary, cycleTransactions, noSpendDays),
     [summary, cycleTransactions, noSpendDays]
+  );
+  const hiddenFees = useMemo(
+    () => computeHiddenFeesSummary(cycleTransactions, summary.totalSpent),
+    [cycleTransactions, summary.totalSpent]
+  );
+  const netLiquid = useMemo(
+    () => computeNetLiquidSummary(summary.walletStats, ious),
+    [summary.walletStats, ious]
   );
   const health = useMemo(
     () =>
@@ -111,6 +130,51 @@ export function InsightsView({
           </button>
         </div>
       </header>
+
+      {onChangeCycleOffset && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3 py-2 text-xs">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              aria-label="Previous cycle"
+              onClick={() => {
+                void triggerHaptic("light");
+                onChangeCycleOffset(cycleOffset - 1);
+              }}
+              className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-surface-high text-muted hover:text-foreground cursor-pointer"
+            >
+              <Icon name="chevron_left" size={16} />
+            </button>
+            <span className="font-semibold text-foreground tabular-nums">
+              {summary.cycle.label}
+            </span>
+            <button
+              type="button"
+              aria-label="Next cycle"
+              disabled={cycleOffset >= 0}
+              onClick={() => {
+                void triggerHaptic("light");
+                onChangeCycleOffset(Math.min(0, cycleOffset + 1));
+              }}
+              className="inline-flex size-7 items-center justify-center rounded-full border border-border bg-surface-high text-muted hover:text-foreground disabled:opacity-35 cursor-pointer"
+            >
+              <Icon name="chevron_right" size={16} />
+            </button>
+          </div>
+          {cycleOffset < 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerHaptic("light");
+                onChangeCycleOffset(0);
+              }}
+              className="rounded-full bg-primary/15 px-2.5 py-0.5 text-[11px] font-semibold text-primary cursor-pointer"
+            >
+              {t(lang, "home.currentCycle")}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Executive Monthly Health & Conclusions */}
       <Card className="glass-hero space-y-4 p-4">
@@ -245,6 +309,104 @@ export function InsightsView({
               </li>
             ))}
           </ul>
+        </div>
+      </Card>
+
+      {/* Net Liquid Balance */}
+      <Card className="space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex size-8 items-center justify-center rounded-xl bg-primary/12 text-primary">
+              <Icon name="account_balance" size={17} />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                {t(lang, "insights.netLiquid")}
+              </h2>
+              <p className="text-[11px] text-muted">
+                {t(lang, "insights.netLiquidDesc")}
+              </p>
+            </div>
+          </div>
+          <p
+            className={cn(
+              "text-base font-bold tabular-nums",
+              netLiquid.netLiquid < 0 ? "text-danger" : "text-primary"
+            )}
+          >
+            {formatIDR(netLiquid.netLiquid, { compact, masked })}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+          <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+            <p className="text-[11px] text-muted">{t(lang, "insights.accounts")}</p>
+            <p className="mt-0.5 font-semibold text-foreground">
+              {formatIDR(netLiquid.walletsTotal, { compact, masked })}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+            <p className="text-[11px] text-muted">+ {t(lang, "plan.owedToMe")}</p>
+            <p className="mt-0.5 font-semibold text-primary">
+              {formatIDR(netLiquid.owedToMeTotal, { compact, masked })}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
+            <p className="text-[11px] text-muted">- {t(lang, "plan.iOwe")}</p>
+            <p className="mt-0.5 font-semibold text-warning">
+              {formatIDR(netLiquid.iOweTotal, { compact, masked })}
+            </p>
+          </div>
+        </div>
+      </Card>
+
+      {/* Biaya Admin & Biaya Parkir Accumulation */}
+      <Card className="space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex size-8 items-center justify-center rounded-xl bg-warning/12 text-warning">
+              <Icon name="receipt" size={17} />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                {t(lang, "insights.hiddenFees")}
+              </h2>
+              <p className="text-[11px] text-muted">
+                {t(lang, "insights.hiddenFeesDesc")}
+              </p>
+            </div>
+          </div>
+          <div className="text-right tabular-nums">
+            <p className="text-base font-bold text-warning">
+              {formatIDR(hiddenFees.combinedTotal, { compact, masked })}
+            </p>
+            {hiddenFees.pctOfCycleSpend > 0 && (
+              <p className="text-[10px] text-muted">
+                {hiddenFees.pctOfCycleSpend}% {t(lang, "home.of")} {t(lang, "home.spent").toLowerCase()}
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+          <div className="rounded-2xl border border-border bg-surface-high p-3">
+            <div className="flex items-center justify-between text-[11px] text-muted">
+              <span>{t(lang, "quickAdd.adminFee")}</span>
+              <span>{hiddenFees.adminFeeCount}x</span>
+            </div>
+            <p className="mt-1 text-sm font-bold text-foreground">
+              {formatIDR(hiddenFees.adminFeeTotal, { compact, masked })}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-border bg-surface-high p-3">
+            <div className="flex items-center justify-between text-[11px] text-muted">
+              <span>{t(lang, "quickAdd.parkingFee")}</span>
+              <span>{hiddenFees.parkingFeeCount}x</span>
+            </div>
+            <p className="mt-1 text-sm font-bold text-foreground">
+              {formatIDR(hiddenFees.parkingFeeTotal, { compact, masked })}
+            </p>
+          </div>
         </div>
       </Card>
 

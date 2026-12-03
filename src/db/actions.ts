@@ -297,10 +297,17 @@ export async function saveTransaction(
     throw new Error("Amount must be greater than zero");
   }
 
+  const cleanAdminFee =
+    tx.adminFee && tx.adminFee > 0 ? Math.round(tx.adminFee) : undefined;
+  const cleanParkingFee =
+    tx.parkingFee && tx.parkingFee > 0 ? Math.round(tx.parkingFee) : undefined;
+
   await database.transactions.put({
     ...tx,
     id,
     amount: cleanAmount,
+    adminFee: cleanAdminFee,
+    parkingFee: cleanParkingFee,
     createdAt: tx.createdAt ?? Date.now(),
     note: tx.note.trim(),
     tags: tx.tags,

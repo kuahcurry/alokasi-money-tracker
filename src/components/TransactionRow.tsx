@@ -22,6 +22,10 @@ export function TransactionRow({
   onSelect,
 }: TransactionRowProps) {
   const wallet = walletMap.get(tx.walletId);
+  const adminFee = tx.adminFee && tx.adminFee > 0 ? Math.round(tx.adminFee) : 0;
+  const parkingFee =
+    tx.parkingFee && tx.parkingFee > 0 ? Math.round(tx.parkingFee) : 0;
+  const extraFees = adminFee + parkingFee;
 
   let iconName = "receipt_long";
   let iconClass = "text-muted";
@@ -32,7 +36,7 @@ export function TransactionRow({
   let amountText = formatIDR(tx.amount, { masked });
 
   if (tx.type === "expense") {
-    amountText = `-${formatIDR(tx.amount, { masked })}`;
+    amountText = `-${formatIDR(tx.amount + extraFees, { masked })}`;
     if (tx.splits && tx.splits.length > 0) {
       iconName = "call_split";
       iconClass = "text-info";
@@ -54,6 +58,12 @@ export function TransactionRow({
         sub ? `${bucket?.name ?? ""} · ${sub.name}` : bucket?.name ?? "Uncategorized",
         wallet?.name ?? "Wallet",
       ];
+    }
+    if (adminFee > 0) {
+      metaParts.push(`+Admin ${formatIDR(adminFee, { compact: true, masked })}`);
+    }
+    if (parkingFee > 0) {
+      metaParts.push(`+Parkir ${formatIDR(parkingFee, { compact: true, masked })}`);
     }
   } else if (tx.type === "extra_income") {
     iconName = "add_card";
@@ -83,6 +93,9 @@ export function TransactionRow({
     const toW = walletMap.get(tx.toWalletId ?? "")?.name ?? "Wallet";
     primaryLabel = tx.note || `${fromW} to ${toW}`;
     metaParts = ["Wallet Transfer", formatShortDate(tx.date)];
+    if (adminFee > 0) {
+      metaParts.push(`+Admin ${formatIDR(adminFee, { compact: true, masked })}`);
+    }
   }
 
   return (
