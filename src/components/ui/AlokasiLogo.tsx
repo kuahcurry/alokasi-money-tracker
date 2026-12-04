@@ -17,15 +17,6 @@ export function AlokasiLogo({ size = 36, className }: AlokasiLogoProps) {
       className={cn("shrink-0 rounded-[22%]", className)}
     >
       <rect width="192" height="192" rx="44" fill="#000000" />
-      <rect
-        x="4"
-        y="4"
-        width="184"
-        height="184"
-        rx="40"
-        stroke="#27272A"
-        strokeWidth="4"
-      />
       <circle cx="96" cy="96" r="52" stroke="#1A1A20" strokeWidth="18" />
       <path
         d="M96 44 A52 52 0 1 1 44 96"

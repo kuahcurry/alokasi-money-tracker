@@ -9,6 +9,7 @@ interface SpendingHeatmapProps {
   transactions: Transaction[];
   noSpendDays: NoSpendDay[];
   masked: boolean;
+  onSelectDate?: (dateISO: string) => void;
 }
 
 const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
@@ -25,6 +26,7 @@ export function SpendingHeatmap({
   transactions,
   noSpendDays,
   masked,
+  onSelectDate,
 }: SpendingHeatmapProps) {
   const now = new Date();
   const [cursor, setCursor] = useState({
@@ -119,17 +121,31 @@ export function SpendingHeatmap({
       </div>
 
       {selectedCell ? (
-        <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs tabular-nums">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs tabular-nums">
           <span className="font-medium text-foreground">
             {formatShortDate(selectedCell.date)}
             {selectedCell.isNoSpend ? " · No-Spend" : ""}
           </span>
-          <span className="text-muted">
-            {selectedCell.txCount} tx ·{" "}
-            <strong className="text-foreground">
-              {formatIDR(selectedCell.spent, { masked })}
-            </strong>
-          </span>
+          {selectedCell.txCount > 0 && onSelectDate ? (
+            <button
+              type="button"
+              onClick={() => onSelectDate(selectedCell.date)}
+              className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-2.5 py-1 font-semibold text-primary transition-colors hover:bg-primary/25 cursor-pointer"
+            >
+              <span>
+                {selectedCell.txCount} tx ·{" "}
+                {formatIDR(selectedCell.spent, { masked })}
+              </span>
+              <Icon name="chevron_right" size={14} />
+            </button>
+          ) : (
+            <span className="text-muted">
+              {selectedCell.txCount} tx ·{" "}
+              <strong className="text-foreground">
+                {formatIDR(selectedCell.spent, { masked })}
+              </strong>
+            </span>
+          )}
         </div>
       ) : (
         <div className="flex items-center justify-between text-[11px] text-muted">

@@ -994,37 +994,22 @@ function QuickAddSheetInner({
             </div>
           )}
 
-          {/* 1-Tap Templates Strip */}
-          {tab === "expense" && !editingTx && (
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-              {templates.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() => applyTemplate(tpl)}
-                  className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-high px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary/40 cursor-pointer"
-                >
-                  <Icon name={tpl.icon} size={15} className="text-primary" />
-                  <span>{tpl.name}</span>
-                  <span className="text-muted tabular-nums">
-                    {formatIDR(tpl.amount, { compact: true })}
-                  </span>
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={openTemplatesManager}
-                className="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-primary/45 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
-              >
-                <Icon name="add" size={14} />
-                <span>
-                  {templates.length > 0
-                    ? t(lang, "quickAdd.editSuggestions")
-                    : t(lang, "quickAdd.addSuggestion")}
-                </span>
-              </button>
-            </div>
-          )}
+          {/* Note + Date Row (top priority so every entry is clearly titled) */}
+          <div className="grid grid-cols-5 gap-2">
+            <input
+              type="text"
+              value={note}
+              onChange={(e) => handleNoteChange(e.target.value)}
+              placeholder={t(lang, "quickAdd.notePlaceholder")}
+              className="col-span-3 min-w-0 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
+            />
+            <input
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+              className="col-span-2 min-w-0 rounded-2xl border border-border bg-surface-high px-3 py-2.5 text-xs text-foreground outline-none focus:border-primary"
+            />
+          </div>
 
           {/* Amount Display + Currency Toggle */}
           <div className="rounded-3xl border border-border bg-surface-high px-4 py-3 text-center">
@@ -1854,21 +1839,37 @@ function QuickAddSheetInner({
             </div>
           )}
 
-          <div className="grid grid-cols-5 gap-2">
-            <input
-              type="text"
-              value={note}
-              onChange={(e) => handleNoteChange(e.target.value)}
-              placeholder={t(lang, "quickAdd.notePlaceholder")}
-              className="col-span-3 min-w-0 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-xs text-foreground outline-none focus:border-primary"
-            />
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="col-span-2 min-w-0 rounded-2xl border border-border bg-surface-high px-3 py-2.5 text-xs text-foreground outline-none focus:border-primary"
-            />
-          </div>
+          {/* 1-Tap Templates Strip */}
+          {tab === "expense" && !editingTx && (
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+              {templates.map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => applyTemplate(tpl)}
+                  className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-high px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary/40 cursor-pointer"
+                >
+                  <Icon name={tpl.icon} size={15} className="text-primary" />
+                  <span>{tpl.name}</span>
+                  <span className="text-muted tabular-nums">
+                    {formatIDR(tpl.amount, { compact: true })}
+                  </span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={openTemplatesManager}
+                className="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-primary/45 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/15 cursor-pointer"
+              >
+                <Icon name="add" size={14} />
+                <span>
+                  {templates.length > 0
+                    ? t(lang, "quickAdd.editSuggestions")
+                    : t(lang, "quickAdd.addSuggestion")}
+                </span>
+              </button>
+            </div>
+          )}
 
           {tab === "expense" && !splitMode && learnableKeyword && (
             <div className="flex items-center justify-between px-1 text-[11px]">

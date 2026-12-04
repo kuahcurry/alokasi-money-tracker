@@ -23,6 +23,7 @@ export interface AppSettings {
   privacyBlur: boolean;
   onboardingCompleted: boolean;
   lastActiveCycleKey?: string;
+  lastSeenVersion?: string;
   pinHash?: string | null;
   pinSalt?: string | null;
   biometricCredentialId?: string | null;

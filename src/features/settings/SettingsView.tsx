@@ -96,6 +96,7 @@ interface SettingsViewProps {
   initialOpenSheet?: "wallets" | null;
   onConsumeInitialSheet?: () => void;
   onOpenBuckets?: () => void;
+  onOpenWhatsNew?: () => void;
   onBack?: () => void;
   onNotify: (msg: string) => void;
 }
@@ -128,6 +129,7 @@ export function SettingsView({
   initialOpenSheet,
   onConsumeInitialSheet,
   onOpenBuckets,
+  onOpenWhatsNew,
   onBack,
   onNotify,
 }: SettingsViewProps) {
@@ -1524,6 +1526,30 @@ export function SettingsView({
               Or open release page in browser
             </a>
           </div>
+        )}
+
+        {onOpenWhatsNew && (
+          <button
+            type="button"
+            onClick={() => {
+              void triggerHaptic("light");
+              onOpenWhatsNew();
+            }}
+            className="flex w-full items-center justify-between rounded-2xl border border-border bg-surface-high/60 px-3.5 py-2.5 text-left transition-colors hover:bg-surface-high cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <Icon name="new_releases" size={18} className="text-primary" />
+              <div>
+                <p className="text-xs font-semibold text-foreground">
+                  {t(settings.language, "settings.whatsNew")}
+                </p>
+                <p className="text-[11px] text-muted">
+                  {t(settings.language, "settings.whatsNewDesc")}
+                </p>
+              </div>
+            </div>
+            <Icon name="chevron_right" size={18} className="text-muted" />
+          </button>
         )}
 
         {Capacitor.isNativePlatform() && (

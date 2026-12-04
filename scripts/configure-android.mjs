@@ -133,6 +133,54 @@ if (fs.existsSync(manifestPath)) {
 
 function writeQuickAddWidgetResources(mainDir) {
   const files = {
+    "res/values/ic_launcher_background.xml": `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#000000</color>
+</resources>
+`,
+    "res/drawable/ic_launcher_foreground.xml": `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="192"
+    android:viewportHeight="192">
+    <group
+        android:pivotX="96"
+        android:pivotY="96"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <path
+            android:pathData="M96,44 A52,52 0 1,0 96,148 A52,52 0 1,0 96,44 Z"
+            android:strokeColor="#1A1A20"
+            android:strokeWidth="18" />
+        <path
+            android:pathData="M96,44 A52,52 0 1,1 44,96"
+            android:strokeColor="#10B981"
+            android:strokeLineCap="round"
+            android:strokeWidth="18" />
+        <path
+            android:pathData="M44,96 A52,52 0 0,1 78.5,47"
+            android:strokeColor="#3B82F6"
+            android:strokeLineCap="round"
+            android:strokeWidth="18" />
+        <path
+            android:fillColor="#F4F4F6"
+            android:pathData="M96,84 A12,12 0 1,0 96,108 A12,12 0 1,0 96,84 Z" />
+    </group>
+</vector>
+`,
+    "res/mipmap-anydpi-v26/ic_launcher.xml": `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+`,
+    "res/mipmap-anydpi-v26/ic_launcher_round.xml": `<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+`,
     "res/values/alokasi_strings.xml": `<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="shortcut_quick_add_short">Quick Add</string>
@@ -695,7 +743,7 @@ if (fs.existsSync(buildGradlePath)) {
   let gradle = fs.readFileSync(buildGradlePath, "utf8");
 
   const versionCode = process.env.ANDROID_VERSION_CODE || "1";
-  const versionName = process.env.ANDROID_VERSION_NAME || "0.1.6";
+  const versionName = process.env.ANDROID_VERSION_NAME || "0.1.7";
 
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
   gradle = gradle.replace(

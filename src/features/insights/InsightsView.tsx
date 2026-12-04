@@ -54,6 +54,7 @@ interface InsightsViewProps {
   ious: IOURecord[];
   cycleOffset?: number;
   onChangeCycleOffset?: (next: number) => void;
+  onInspectDate?: (dateISO: string) => void;
   onOpenSettings?: () => void;
 }
 
@@ -69,6 +70,7 @@ export function InsightsView({
   ious,
   cycleOffset = 0,
   onChangeCycleOffset,
+  onInspectDate,
   onOpenSettings,
 }: InsightsViewProps) {
   const masked = settings.privacyBlur;
@@ -76,6 +78,7 @@ export function InsightsView({
   const lang = settings.language;
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
+  const [hubTab, setHubTab] = useState<"liquid" | "fees" | "limits" | "reports">("liquid");
   const [reportPeriod, setReportPeriod] = useState<"weekly" | "monthly">("weekly");
   const [copiedEmailText, setCopiedEmailText] = useState(false);
 
@@ -450,211 +453,312 @@ export function InsightsView({
         </Card>
       </div>
 
-      {/* Weekly & Monthly Email Reports */}
-      <Card className="space-y-3 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="flex size-8 items-center justify-center rounded-xl bg-info/12 text-info">
-              <Icon name="mail" size={17} />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                {t(lang, "reports.title")}
-              </h2>
-              <p className="text-[11px] text-muted">
-                {reportPeriod === "weekly"
-                  ? weeklyReport.rangeLabel
-                  : summary.cycle.label}
-              </p>
-            </div>
-          </div>
+      {/* Unified Insights Hub: Net Liquid, Hidden Fees, Daily Limits, Email Reports */}
+      <Card className="space-y-3.5 p-4">
+        <SlidingSegmentedControl
+          value={hubTab}
+          onChange={(v) => {
+            void triggerHaptic("light");
+            setHubTab(v);
+          }}
+          size="sm"
+          variant="primary"
+          className="w-full"
+          options={[
+            { id: "liquid", label: t(lang, "insights.hubLiquid") },
+            { id: "fees", label: t(lang, "insights.hubFees") },
+            { id: "limits", label: t(lang, "insights.hubLimits") },
+            { id: "reports", label: t(lang, "insights.hubReports") },
+          ]}
+        />
 
-          <SlidingSegmentedControl
-            value={reportPeriod}
-            onChange={setReportPeriod}
-            size="sm"
-            variant="primary"
-            className="w-[144px] rounded-full"
-            options={[
-              { id: "weekly", label: t(lang, "reports.weekly") },
-              { id: "monthly", label: t(lang, "reports.monthly") },
-            ]}
-          />
-        </div>
-
-        {reportPeriod === "weekly" ? (
-          <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
-            <div className="rounded-2xl border border-border bg-surface-high p-2.5">
-              <p className="text-[10px] text-muted">{t(lang, "reports.spent7d")}</p>
-              <p className="mt-0.5 font-bold text-foreground">
-                {formatIDR(weeklyReport.totalSpent, { compact, masked })}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-border bg-surface-high p-2.5">
-              <p className="text-[10px] text-muted">{t(lang, "reports.dailyAvg")}</p>
-              <p className="mt-0.5 font-bold text-foreground">
-                {formatIDR(weeklyReport.dailyAverage, { compact, masked })}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
-              <p className="text-[10px] text-muted">{t(lang, "reports.vsPrevWeek")}</p>
+        {hubTab === "liquid" && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="flex size-8 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                  <Icon name="account_balance" size={17} />
+                </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {t(lang, "insights.netLiquid")}
+                  </h2>
+                  <p className="text-[11px] text-muted">
+                    {t(lang, "insights.netLiquidDesc")}
+                  </p>
+                </div>
+              </div>
               <p
                 className={cn(
-                  "mt-0.5 font-bold",
-                  weeklyReport.spentDeltaPct === null
-                    ? "text-muted"
-                    : weeklyReport.spentDeltaPct > 0
-                      ? "text-danger"
-                      : "text-primary"
+                  "text-base font-bold tabular-nums",
+                  netLiquid.netLiquid < 0 ? "text-danger" : "text-primary"
                 )}
               >
-                {weeklyReport.spentDeltaPct === null
-                  ? "—"
-                  : `${weeklyReport.spentDeltaPct > 0 ? "+" : ""}${weeklyReport.spentDeltaPct}%`}
+                {formatIDR(netLiquid.netLiquid, { compact, masked })}
               </p>
             </div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
-            <div className="rounded-2xl border border-border bg-surface-high p-2.5">
-              <p className="text-[10px] text-muted">{t(lang, "cashflow.expenses")}</p>
-              <p className="mt-0.5 font-bold text-foreground">
-                {formatIDR(cashflow.currentExpense, { compact, masked })}
-              </p>
-            </div>
-            <div className="rounded-2xl border border-border bg-surface-high p-2.5">
-              <p className="text-[10px] text-muted">{t(lang, "insights.savings")}</p>
-              <p className="mt-0.5 font-bold text-primary">
-                {wrapped.savingsRatePct}%
-              </p>
-            </div>
-            <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
-              <p className="text-[10px] text-muted">Grade</p>
-              <p className="mt-0.5 font-bold text-foreground">
-                {health.grade} ({health.score})
-              </p>
+
+            <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+              <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+                <p className="text-[11px] text-muted">{t(lang, "insights.accounts")}</p>
+                <p className="mt-0.5 font-semibold text-foreground">
+                  {formatIDR(netLiquid.walletsTotal, { compact, masked })}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+                <p className="text-[11px] text-muted">+ {t(lang, "plan.owedToMe")}</p>
+                <p className="mt-0.5 font-semibold text-primary">
+                  {formatIDR(netLiquid.owedToMeTotal, { compact, masked })}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
+                <p className="text-[11px] text-muted">- {t(lang, "plan.iOwe")}</p>
+                <p className="mt-0.5 font-semibold text-warning">
+                  {formatIDR(netLiquid.iOweTotal, { compact, masked })}
+                </p>
+              </div>
             </div>
           </div>
         )}
 
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="primary" size="sm" onClick={handleOpenEmailReport}>
-            <Icon name="send" size={15} />
-            <span>{t(lang, "reports.emailBtn")}</span>
-          </Button>
-          <Button variant="tonal" size="sm" onClick={handleCopyEmailReport}>
-            <Icon name={copiedEmailText ? "check" : "content_copy"} size={15} />
-            <span>
-              {copiedEmailText
-                ? t(lang, "insights.copied")
-                : t(lang, "reports.copyBtn")}
-            </span>
-          </Button>
-        </div>
-
-        <p className="text-[11px] text-muted">
-          {settings.reportEmail
-            ? `${t(lang, "reports.sendingTo")} ${settings.reportEmail}`
-            : t(lang, "reports.setEmailHint")}
-        </p>
-      </Card>
-
-      {/* Net Liquid Balance */}
-      <Card className="space-y-3 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="flex size-8 items-center justify-center rounded-xl bg-primary/12 text-primary">
-              <Icon name="account_balance" size={17} />
+        {hubTab === "fees" && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="flex size-8 items-center justify-center rounded-xl bg-warning/12 text-warning">
+                  <Icon name="receipt" size={17} />
+                </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {t(lang, "insights.hiddenFees")}
+                  </h2>
+                  <p className="text-[11px] text-muted">
+                    {t(lang, "insights.hiddenFeesDesc")}
+                  </p>
+                </div>
+              </div>
+              <div className="text-right tabular-nums">
+                <p className="text-base font-bold text-warning">
+                  {formatIDR(hiddenFees.combinedTotal, { compact, masked })}
+                </p>
+                {hiddenFees.pctOfCycleSpend > 0 && (
+                  <p className="text-[10px] text-muted">
+                    {hiddenFees.pctOfCycleSpend}% {t(lang, "home.of")}{" "}
+                    {t(lang, "home.spent").toLowerCase()}
+                  </p>
+                )}
+              </div>
             </div>
-            <div>
+
+            <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums">
+              <div className="rounded-2xl border border-border bg-surface-high p-3">
+                <div className="flex items-center justify-between text-[11px] text-muted">
+                  <span>{t(lang, "quickAdd.adminFee")}</span>
+                  <span>{hiddenFees.adminFeeCount}x</span>
+                </div>
+                <p className="mt-1 text-sm font-bold text-foreground">
+                  {formatIDR(hiddenFees.adminFeeTotal, { compact, masked })}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border bg-surface-high p-3">
+                <div className="flex items-center justify-between text-[11px] text-muted">
+                  <span>{t(lang, "quickAdd.parkingFee")}</span>
+                  <span>{hiddenFees.parkingFeeCount}x</span>
+                </div>
+                <p className="mt-1 text-sm font-bold text-foreground">
+                  {formatIDR(hiddenFees.parkingFeeTotal, { compact, masked })}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {hubTab === "limits" && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-foreground">
-                {t(lang, "insights.netLiquid")}
+                {t(lang, "insights.dailyGuardrails")}
               </h2>
-              <p className="text-[11px] text-muted">
-                {t(lang, "insights.netLiquidDesc")}
-              </p>
+              <span className="text-[11px] text-muted">
+                {t(lang, "insights.perBucketCaps")}
+              </span>
             </div>
-          </div>
-          <p
-            className={cn(
-              "text-base font-bold tabular-nums",
-              netLiquid.netLiquid < 0 ? "text-danger" : "text-primary"
+
+            {health.dailyLimits.length === 0 ? (
+              <p className="rounded-2xl border border-border bg-surface-high px-3.5 py-5 text-center text-xs text-muted">
+                {t(lang, "insights.noDailyLimits")}
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                {health.dailyLimits.map((dl) => {
+                  const token = BUCKET_COLOR_TOKENS[dl.color];
+                  const overToday = dl.todaySpent > dl.dailyLimit;
+                  return (
+                    <div
+                      key={dl.bucketId}
+                      className="space-y-2 rounded-2xl border border-border bg-surface-high p-3 text-xs tabular-nums"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <Icon
+                            name={dl.icon}
+                            size={16}
+                            className={cn("shrink-0", token.text)}
+                          />
+                          <span className="truncate font-semibold text-foreground">
+                            {dl.name}
+                          </span>
+                        </div>
+                        <span
+                          className={cn(
+                            "shrink-0 whitespace-nowrap font-semibold",
+                            dl.breachDays === 0 ? "text-primary" : "text-warning"
+                          )}
+                        >
+                          {dl.compliancePct}% ({dl.elapsedDays - dl.breachDays}/
+                          {dl.elapsedDays}d)
+                        </span>
+                      </div>
+
+                      <ProgressBar
+                        valuePct={dl.compliancePct}
+                        heightClass="h-1.5"
+                        barClassName={
+                          dl.breachDays === 0 ? "bg-primary" : "bg-warning"
+                        }
+                      />
+
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+                        <span>
+                          Cap {formatIDR(dl.dailyLimit, { compact: true, masked })}/d ·
+                          Avg {formatIDR(dl.avgDailySpent, { compact: true, masked })}/d
+                        </span>
+                        <span
+                          className={cn(
+                            "whitespace-nowrap font-semibold",
+                            overToday ? "text-danger" : "text-foreground"
+                          )}
+                        >
+                          Today {formatIDR(dl.todaySpent, { compact: true, masked })}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             )}
-          >
-            {formatIDR(netLiquid.netLiquid, { compact, masked })}
-          </p>
-        </div>
+          </div>
+        )}
 
-        <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
-          <div className="rounded-2xl border border-border bg-surface-high p-2.5">
-            <p className="text-[11px] text-muted">{t(lang, "insights.accounts")}</p>
-            <p className="mt-0.5 font-semibold text-foreground">
-              {formatIDR(netLiquid.walletsTotal, { compact, masked })}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-border bg-surface-high p-2.5">
-            <p className="text-[11px] text-muted">+ {t(lang, "plan.owedToMe")}</p>
-            <p className="mt-0.5 font-semibold text-primary">
-              {formatIDR(netLiquid.owedToMeTotal, { compact, masked })}
-            </p>
-          </div>
-          <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
-            <p className="text-[11px] text-muted">- {t(lang, "plan.iOwe")}</p>
-            <p className="mt-0.5 font-semibold text-warning">
-              {formatIDR(netLiquid.iOweTotal, { compact, masked })}
-            </p>
-          </div>
-        </div>
-      </Card>
+        {hubTab === "reports" && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="flex size-8 items-center justify-center rounded-xl bg-info/12 text-info">
+                  <Icon name="mail" size={17} />
+                </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-foreground">
+                    {t(lang, "reports.title")}
+                  </h2>
+                  <p className="text-[11px] text-muted">
+                    {reportPeriod === "weekly"
+                      ? weeklyReport.rangeLabel
+                      : summary.cycle.label}
+                  </p>
+                </div>
+              </div>
 
-      {/* Biaya Admin & Biaya Parkir Accumulation */}
-      <Card className="space-y-3 p-4">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <div className="flex size-8 items-center justify-center rounded-xl bg-warning/12 text-warning">
-              <Icon name="receipt" size={17} />
+              <SlidingSegmentedControl
+                value={reportPeriod}
+                onChange={setReportPeriod}
+                size="sm"
+                variant="primary"
+                className="w-[144px] rounded-full"
+                options={[
+                  { id: "weekly", label: t(lang, "reports.weekly") },
+                  { id: "monthly", label: t(lang, "reports.monthly") },
+                ]}
+              />
             </div>
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">
-                {t(lang, "insights.hiddenFees")}
-              </h2>
-              <p className="text-[11px] text-muted">
-                {t(lang, "insights.hiddenFeesDesc")}
-              </p>
-            </div>
-          </div>
-          <div className="text-right tabular-nums">
-            <p className="text-base font-bold text-warning">
-              {formatIDR(hiddenFees.combinedTotal, { compact, masked })}
-            </p>
-            {hiddenFees.pctOfCycleSpend > 0 && (
-              <p className="text-[10px] text-muted">
-                {hiddenFees.pctOfCycleSpend}% {t(lang, "home.of")} {t(lang, "home.spent").toLowerCase()}
-              </p>
+
+            {reportPeriod === "weekly" ? (
+              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+                  <p className="text-[10px] text-muted">{t(lang, "reports.spent7d")}</p>
+                  <p className="mt-0.5 font-bold text-foreground">
+                    {formatIDR(weeklyReport.totalSpent, { compact, masked })}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+                  <p className="text-[10px] text-muted">{t(lang, "reports.dailyAvg")}</p>
+                  <p className="mt-0.5 font-bold text-foreground">
+                    {formatIDR(weeklyReport.dailyAverage, { compact, masked })}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
+                  <p className="text-[10px] text-muted">{t(lang, "reports.vsPrevWeek")}</p>
+                  <p
+                    className={cn(
+                      "mt-0.5 font-bold",
+                      weeklyReport.spentDeltaPct === null
+                        ? "text-muted"
+                        : weeklyReport.spentDeltaPct > 0
+                          ? "text-danger"
+                          : "text-primary"
+                    )}
+                  >
+                    {weeklyReport.spentDeltaPct === null
+                      ? "—"
+                      : `${weeklyReport.spentDeltaPct > 0 ? "+" : ""}${weeklyReport.spentDeltaPct}%`}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+                <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+                  <p className="text-[10px] text-muted">{t(lang, "cashflow.expenses")}</p>
+                  <p className="mt-0.5 font-bold text-foreground">
+                    {formatIDR(cashflow.currentExpense, { compact, masked })}
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+                  <p className="text-[10px] text-muted">{t(lang, "insights.savings")}</p>
+                  <p className="mt-0.5 font-bold text-primary">
+                    {wrapped.savingsRatePct}%
+                  </p>
+                </div>
+                <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
+                  <p className="text-[10px] text-muted">Grade</p>
+                  <p className="mt-0.5 font-bold text-foreground">
+                    {health.grade} ({health.score})
+                  </p>
+                </div>
+              </div>
             )}
-          </div>
-        </div>
 
-        <div className="grid grid-cols-2 gap-2.5 text-xs tabular-nums">
-          <div className="rounded-2xl border border-border bg-surface-high p-3">
-            <div className="flex items-center justify-between text-[11px] text-muted">
-              <span>{t(lang, "quickAdd.adminFee")}</span>
-              <span>{hiddenFees.adminFeeCount}x</span>
+            <div className="grid grid-cols-2 gap-2">
+              <Button variant="primary" size="sm" onClick={handleOpenEmailReport}>
+                <Icon name="send" size={15} />
+                <span>{t(lang, "reports.emailBtn")}</span>
+              </Button>
+              <Button variant="tonal" size="sm" onClick={handleCopyEmailReport}>
+                <Icon name={copiedEmailText ? "check" : "content_copy"} size={15} />
+                <span>
+                  {copiedEmailText
+                    ? t(lang, "insights.copied")
+                    : t(lang, "reports.copyBtn")}
+                </span>
+              </Button>
             </div>
-            <p className="mt-1 text-sm font-bold text-foreground">
-              {formatIDR(hiddenFees.adminFeeTotal, { compact, masked })}
+
+            <p className="text-[11px] text-muted">
+              {settings.reportEmail
+                ? `${t(lang, "reports.sendingTo")} ${settings.reportEmail}`
+                : t(lang, "reports.setEmailHint")}
             </p>
           </div>
-          <div className="rounded-2xl border border-border bg-surface-high p-3">
-            <div className="flex items-center justify-between text-[11px] text-muted">
-              <span>{t(lang, "quickAdd.parkingFee")}</span>
-              <span>{hiddenFees.parkingFeeCount}x</span>
-            </div>
-            <p className="mt-1 text-sm font-bold text-foreground">
-              {formatIDR(hiddenFees.parkingFeeTotal, { compact, masked })}
-            </p>
-          </div>
-        </div>
+        )}
       </Card>
 
       {/* End-of-Cycle Forecast & Runway */}
@@ -724,78 +828,6 @@ export function InsightsView({
           </div>
         </div>
       </Card>
-
-      {/* Daily Limit Guardrails */}
-      {health.dailyLimits.length > 0 && (
-        <Card className="space-y-3 p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-foreground">
-              {t(lang, "insights.dailyGuardrails")}
-            </h2>
-            <span className="text-[11px] text-muted">
-              {t(lang, "insights.perBucketCaps")}
-            </span>
-          </div>
-
-          <div className="space-y-2.5">
-            {health.dailyLimits.map((dl) => {
-              const token = BUCKET_COLOR_TOKENS[dl.color];
-              const overToday = dl.todaySpent > dl.dailyLimit;
-              return (
-                <div
-                  key={dl.bucketId}
-                  className="space-y-2 rounded-2xl border border-border bg-surface-high p-3 text-xs tabular-nums"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Icon
-                        name={dl.icon}
-                        size={16}
-                        className={cn("shrink-0", token.text)}
-                      />
-                      <span className="truncate font-semibold text-foreground">
-                        {dl.name}
-                      </span>
-                    </div>
-                    <span
-                      className={cn(
-                        "shrink-0 whitespace-nowrap font-semibold",
-                        dl.breachDays === 0 ? "text-primary" : "text-warning"
-                      )}
-                    >
-                      {dl.compliancePct}% compliant ({dl.elapsedDays - dl.breachDays}/
-                      {dl.elapsedDays}d)
-                    </span>
-                  </div>
-
-                  <ProgressBar
-                    valuePct={dl.compliancePct}
-                    heightClass="h-1.5"
-                    barClassName={
-                      dl.breachDays === 0 ? "bg-primary" : "bg-warning"
-                    }
-                  />
-
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-                    <span>
-                      Cap {formatIDR(dl.dailyLimit, { compact: true, masked })}/d ·
-                      Avg {formatIDR(dl.avgDailySpent, { compact: true, masked })}/d
-                    </span>
-                    <span
-                      className={cn(
-                        "whitespace-nowrap font-semibold",
-                        overToday ? "text-danger" : "text-foreground"
-                      )}
-                    >
-                      Today {formatIDR(dl.todaySpent, { compact: true, masked })}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-      )}
 
       {/* C2: Spending Breakdown Donut */}
       <Card className="space-y-3 p-4">
@@ -947,6 +979,7 @@ export function InsightsView({
           transactions={allTransactions}
           noSpendDays={noSpendDays}
           masked={masked}
+          onSelectDate={onInspectDate}
         />
       </Card>
 

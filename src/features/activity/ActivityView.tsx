@@ -24,7 +24,7 @@ import { formatIDR } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
-import { cn, getRelativeDateLabel, getTodayISO } from "@/lib/utils";
+import { cn, formatShortDate, getRelativeDateLabel, getTodayISO } from "@/lib/utils";
 
 interface ActivityViewProps {
   settings: AppSettings;
@@ -34,6 +34,8 @@ interface ActivityViewProps {
   wallets: Wallet[];
   ious: IOURecord[];
   allTransactions: Transaction[];
+  dateFilter?: string | null;
+  onClearDateFilter?: () => void;
   onEditTransaction: (tx: Transaction) => void;
   onOpenSettings?: () => void;
   onManageWallets?: () => void;
@@ -49,6 +51,8 @@ export function ActivityView({
   wallets,
   ious,
   allTransactions,
+  dateFilter,
+  onClearDateFilter,
   onEditTransaction,
   onOpenSettings,
   onManageWallets,
@@ -125,11 +129,13 @@ export function ActivityView({
     typeFilter !== "all" ||
     bucketFilter !== "all" ||
     walletFilter !== "all" ||
-    tagFilter !== "all";
+    tagFilter !== "all" ||
+    Boolean(dateFilter);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allTransactions.filter((tx) => {
+      if (dateFilter && tx.date !== dateFilter) return false;
       if (typeFilter !== "all" && tx.type !== typeFilter) return false;
       if (
         bucketFilter !== "all" &&
@@ -164,6 +170,7 @@ export function ActivityView({
     });
   }, [
     allTransactions,
+    dateFilter,
     typeFilter,
     bucketFilter,
     walletFilter,
@@ -269,6 +276,28 @@ export function ActivityView({
         onManageWallets={onManageWallets}
         onNotify={onNotify}
       />
+
+      {dateFilter && (
+        <div className="flex items-center justify-between rounded-2xl border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 truncate font-medium text-primary">
+            <Icon name="calendar_today" size={14} />
+            <span>
+              {t(lang, "activity.filteringDate")}: {formatShortDate(dateFilter)}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              void triggerHaptic("light");
+              onClearDateFilter?.();
+            }}
+            className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary cursor-pointer"
+          >
+            <Icon name="close" size={14} />
+            <span>{t(lang, "activity.clearFilters")}</span>
+          </button>
+        </div>
+      )}
 
       {walletFilter !== "all" && (
         <div className="flex items-center justify-between rounded-2xl border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs">
@@ -397,6 +426,7 @@ export function ActivityView({
                   setBucketFilter("all");
                   setWalletFilter("all");
                   setTagFilter("all");
+                  onClearDateFilter?.();
                   setOpenFilterMenu(null);
                 }}
                 className="inline-flex items-center gap-1 rounded-full border border-border bg-surface-high px-2.5 py-1.5 text-xs font-medium text-muted hover:text-foreground cursor-pointer"

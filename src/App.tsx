@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
+import { WhatsNewSheet } from "@/components/WhatsNewSheet";
 import { CelebrationBurst } from "@/components/ui/CelebrationBurst";
 import { ElasticScrollContainer } from "@/components/ui/ElasticScrollContainer";
 import { Icon } from "@/components/ui/Icon";
@@ -34,7 +35,7 @@ import {
   type SharedReceiptPayload,
 } from "@/lib/updater";
 import { cn } from "@/lib/utils";
-import { DEFAULT_UPDATE_REPO } from "@/lib/version";
+import { APP_VERSION, DEFAULT_UPDATE_REPO } from "@/lib/version";
 
 type NavTab = "home" | "buckets" | "activity" | "insights" | "plan" | "settings";
 type PrimaryNavTab = "home" | "activity" | "insights" | "plan";
@@ -120,6 +121,8 @@ export default function App() {
   const [calcOpen, setCalcOpen] = useState(false);
   const [affordOpen, setAffordOpen] = useState(false);
   const [recapOpen, setRecapOpen] = useState(false);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+  const [activityDateFilter, setActivityDateFilter] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [celebrationKey, setCelebrationKey] = useState(0);
   const [locked, setLocked] = useState(false);
@@ -134,6 +137,7 @@ export default function App() {
   const lastBackPressRef = useRef(0);
   const lastSharedReceiptAtRef = useRef<number | null>(null);
   const fxAutoRefreshTriedRef = useRef(false);
+  const whatsNewCheckedRef = useRef(false);
 
   activeTabRef.current = activeTab;
   quickAddOpenRef.current = quickAddOpen;
@@ -147,6 +151,15 @@ export default function App() {
       }
     }
   }, [ready, settings]);
+
+  useEffect(() => {
+    if (!ready || !settings || !settings.onboardingCompleted || locked) return;
+    if (whatsNewCheckedRef.current) return;
+    whatsNewCheckedRef.current = true;
+    if (settings.lastSeenVersion !== APP_VERSION) {
+      setWhatsNewOpen(true);
+    }
+  }, [ready, settings, locked]);
 
   useEffect(() => {
     if (!settings) return;
@@ -584,6 +597,8 @@ export default function App() {
               wallets={wallets}
               ious={ious}
               allTransactions={allTransactions}
+              dateFilter={activityDateFilter}
+              onClearDateFilter={() => setActivityDateFilter(null)}
               onEditTransaction={(tx) => openQuickAdd({ tx })}
               onOpenSettings={() => navigateTab("settings")}
               onManageWallets={() =>
@@ -607,6 +622,10 @@ export default function App() {
               ious={ious}
               cycleOffset={cycleOffset}
               onChangeCycleOffset={setCycleOffset}
+              onInspectDate={(dateISO) => {
+                setActivityDateFilter(dateISO);
+                navigateTab("activity");
+              }}
               onOpenSettings={() => navigateTab("settings")}
             />
           )}
@@ -644,6 +663,7 @@ export default function App() {
               initialOpenSheet={settingsInitialSheet}
               onConsumeInitialSheet={() => setSettingsInitialSheet(null)}
               onOpenBuckets={() => navigateTab("buckets")}
+              onOpenWhatsNew={() => setWhatsNewOpen(true)}
               onBack={() => {
                 if (historyStackRef.current.length > 1) {
                   historyStackRef.current = historyStackRef.current.slice(0, -1);
@@ -843,6 +863,17 @@ export default function App() {
           setToast(msg);
           if (celebrate) setCelebrationKey((k) => k + 1);
         }}
+      />
+
+      <WhatsNewSheet
+        open={whatsNewOpen}
+        onDismiss={() => {
+          setWhatsNewOpen(false);
+          if (settings.lastSeenVersion !== APP_VERSION) {
+            void updateSettings({ lastSeenVersion: APP_VERSION });
+          }
+        }}
+        language={settings.language}
       />
     </div>
   );
