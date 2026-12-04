@@ -2,11 +2,13 @@ import { useMemo, useState } from "react";
 import { TransactionRow } from "@/components/TransactionRow";
 import { SwipeableTransactionRow } from "@/components/SwipeableTransactionRow";
 import { WalletGroupsGrid } from "@/components/WalletGroupsGrid";
+import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { HeaderSettingsButton } from "@/components/ui/HeaderSettingsButton";
 import { Icon } from "@/components/ui/Icon";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
+import { Sheet } from "@/components/ui/Sheet";
 import { deleteTransaction, saveTransaction } from "@/db/actions";
 import type {
   AppSettings,
@@ -70,8 +72,15 @@ export function ActivityView({
   const [bucketFilter, setBucketFilter] = useState<string>("all");
   const [walletFilter, setWalletFilter] = useState<string>("all");
   const [tagFilter, setTagFilter] = useState<string>("all");
+  const [periodFilter, setPeriodFilter] = useState<
+    "all" | "today" | "7d" | "cycle" | "date"
+  >("all");
+  const [pickedDate, setPickedDate] = useState<string>("");
+  const [hasReceiptOnly, setHasReceiptOnly] = useState(false);
+  const [receiptViewMode, setReceiptViewMode] = useState<"list" | "gallery">("gallery");
+  const [previewReceiptTx, setPreviewReceiptTx] = useState<Transaction | null>(null);
   const [openFilterMenu, setOpenFilterMenu] = useState<
-    "type" | "bucket" | "tag" | null
+    "type" | "bucket" | "tag" | "period" | null
   >(null);
   const [pendingDeleteTx, setPendingDeleteTx] = useState<Transaction | null>(null);
 
@@ -125,17 +134,58 @@ export function ActivityView({
   const selectedBucket =
     bucketFilter === "all" ? null : bucketMap.get(bucketFilter) ?? null;
 
+  const receiptCount = useMemo(
+    () => allTransactions.filter((tx) => Boolean(tx.receiptImage)).length,
+    [allTransactions]
+  );
+
+  const effectiveExactDate = dateFilter || (periodFilter === "date" && pickedDate ? pickedDate : null);
+
+  const sevenDaysAgoISO = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 6);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+      d.getDate()
+    ).padStart(2, "0")}`;
+  }, []);
+
+  const todayISO = getTodayISO();
+
+  const periodLabel = useMemo(() => {
+    if (effectiveExactDate) return formatShortDate(effectiveExactDate);
+    if (periodFilter === "today") return t(lang, "activity.periodToday");
+    if (periodFilter === "7d") return t(lang, "activity.period7d");
+    if (periodFilter === "cycle") return t(lang, "activity.periodCycle");
+    return t(lang, "activity.filterPeriod");
+  }, [effectiveExactDate, periodFilter, lang]);
+
   const hasActiveFilter =
     typeFilter !== "all" ||
     bucketFilter !== "all" ||
     walletFilter !== "all" ||
     tagFilter !== "all" ||
+    periodFilter !== "all" ||
+    hasReceiptOnly ||
     Boolean(dateFilter);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allTransactions.filter((tx) => {
-      if (dateFilter && tx.date !== dateFilter) return false;
+      if (effectiveExactDate && tx.date !== effectiveExactDate) return false;
+      if (!effectiveExactDate) {
+        if (periodFilter === "today" && tx.date !== todayISO) return false;
+        if (periodFilter === "7d" && (tx.date < sevenDaysAgoISO || tx.date > todayISO)) {
+          return false;
+        }
+        if (
+          periodFilter === "cycle" &&
+          tx.cycleKey !== summary.cycle.cycleKey &&
+          (tx.date < summary.cycle.startDate || tx.date > summary.cycle.endDate)
+        ) {
+          return false;
+        }
+      }
+      if (hasReceiptOnly && !tx.receiptImage) return false;
       if (typeFilter !== "all" && tx.type !== typeFilter) return false;
       if (
         bucketFilter !== "all" &&
@@ -170,7 +220,14 @@ export function ActivityView({
     });
   }, [
     allTransactions,
-    dateFilter,
+    effectiveExactDate,
+    periodFilter,
+    todayISO,
+    sevenDaysAgoISO,
+    summary.cycle.cycleKey,
+    summary.cycle.startDate,
+    summary.cycle.endDate,
+    hasReceiptOnly,
     typeFilter,
     bucketFilter,
     walletFilter,
@@ -302,7 +359,7 @@ export function ActivityView({
       {walletFilter !== "all" && (
         <div className="flex items-center justify-between rounded-2xl border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs">
           <span className="truncate font-medium text-primary">
-            Filtering: {walletMap.get(walletFilter)?.name ?? "Account"}
+            {t(lang, "activity.filtering")}: {walletMap.get(walletFilter)?.name ?? "Account"}
           </span>
           <button
             type="button"
@@ -416,6 +473,48 @@ export function ActivityView({
               </button>
             )}
 
+            {/* Period / Date Trigger */}
+            <button
+              type="button"
+              onClick={() =>
+                setOpenFilterMenu((m) => (m === "period" ? null : "period"))
+              }
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                periodFilter !== "all" || Boolean(effectiveExactDate) || openFilterMenu === "period"
+                  ? "border-primary bg-primary/15 text-primary"
+                  : "border-border bg-surface text-foreground hover:bg-surface-high"
+              )}
+            >
+              <Icon name="calendar_today" size={14} />
+              <span>{periodLabel}</span>
+              <Icon name="expand_more" size={15} />
+            </button>
+
+            {/* Has Receipt Filter Chip */}
+            {receiptCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  void triggerHaptic("light");
+                  setHasReceiptOnly((v) => !v);
+                  setOpenFilterMenu(null);
+                }}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                  hasReceiptOnly
+                    ? "border-primary bg-primary/15 text-primary"
+                    : "border-border bg-surface text-foreground hover:bg-surface-high"
+                )}
+              >
+                <Icon name="receipt_long" size={14} />
+                <span>{t(lang, "activity.hasReceipt")}</span>
+                <span className="rounded-full bg-surface-high px-1.5 py-0.2 text-[10px] tabular-nums">
+                  {receiptCount}
+                </span>
+              </button>
+            )}
+
             {/* Clear Filters */}
             {hasActiveFilter && (
               <button
@@ -426,6 +525,9 @@ export function ActivityView({
                   setBucketFilter("all");
                   setWalletFilter("all");
                   setTagFilter("all");
+                  setPeriodFilter("all");
+                  setPickedDate("");
+                  setHasReceiptOnly(false);
                   onClearDateFilter?.();
                   setOpenFilterMenu(null);
                 }}
@@ -530,6 +632,69 @@ export function ActivityView({
                   </div>
                 )}
 
+                {openFilterMenu === "period" && (
+                  <div className="space-y-1.5 p-1">
+                    {(
+                      [
+                        { id: "all", label: t(lang, "activity.periodAll"), icon: "all_inclusive" },
+                        { id: "today", label: t(lang, "activity.periodToday"), icon: "today" },
+                        { id: "7d", label: t(lang, "activity.period7d"), icon: "date_range" },
+                        { id: "cycle", label: t(lang, "activity.periodCycle"), icon: "event_repeat" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = !effectiveExactDate && periodFilter === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            void triggerHaptic("light");
+                            onClearDateFilter?.();
+                            setPickedDate("");
+                            setPeriodFilter(opt.id);
+                            setOpenFilterMenu(null);
+                          }}
+                          className={cn(
+                            "flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium transition-colors cursor-pointer",
+                            active
+                              ? "bg-primary/15 text-primary"
+                              : "text-foreground hover:bg-surface-high"
+                          )}
+                        >
+                          <span className="flex items-center gap-2">
+                            <Icon name={opt.icon} size={15} />
+                            <span>{opt.label}</span>
+                          </span>
+                          {active && <Icon name="check" size={16} />}
+                        </button>
+                      );
+                    })}
+
+                    <div className="space-y-1 border-t border-border pt-2 px-1">
+                      <label className="block text-[11px] font-semibold text-muted">
+                        {t(lang, "activity.pickDate")}
+                      </label>
+                      <input
+                        type="date"
+                        value={pickedDate || dateFilter || ""}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          onClearDateFilter?.();
+                          if (val) {
+                            setPickedDate(val);
+                            setPeriodFilter("date");
+                            setOpenFilterMenu(null);
+                          } else {
+                            setPickedDate("");
+                            setPeriodFilter("all");
+                          }
+                        }}
+                        className="w-full rounded-xl border border-border bg-surface-high px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-primary"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {openFilterMenu === "tag" && (
                   <div className="flex flex-wrap gap-1.5 p-1">
                     <button
@@ -575,7 +740,44 @@ export function ActivityView({
         </div>
       </div>
 
-      {/* Grouped Swipeable Ledger */}
+      {/* Receipt Gallery View Switcher when filtering by receipts */}
+      {hasReceiptOnly && filtered.length > 0 && (
+        <div className="flex items-center justify-between px-1 text-xs">
+          <span className="font-semibold text-muted tabular-nums">
+            {filtered.length} {t(lang, "activity.receiptsFound")}
+          </span>
+          <div className="inline-flex rounded-full border border-border bg-surface-high p-0.5 text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setReceiptViewMode("gallery")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-1 cursor-pointer",
+                receiptViewMode === "gallery"
+                  ? "bg-primary text-on-primary"
+                  : "text-muted hover:text-foreground"
+              )}
+            >
+              <Icon name="grid_view" size={13} />
+              <span>{t(lang, "activity.gallery")}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setReceiptViewMode("list")}
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2.5 py-1 cursor-pointer",
+                receiptViewMode === "list"
+                  ? "bg-primary text-on-primary"
+                  : "text-muted hover:text-foreground"
+              )}
+            >
+              <Icon name="view_list" size={13} />
+              <span>{t(lang, "activity.list")}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Grouped Swipeable Ledger or Receipt Gallery */}
       {grouped.length === 0 ? (
         <Card className="flex flex-col items-center justify-center gap-2 px-6 py-12 text-center">
           <Icon name="filter_list_off" size={28} className="text-muted" />
@@ -586,6 +788,38 @@ export function ActivityView({
             {t(lang, "activity.clearHint")}
           </p>
         </Card>
+      ) : hasReceiptOnly && receiptViewMode === "gallery" ? (
+        <div className="grid grid-cols-2 gap-2.5">
+          {filtered.map((tx) => (
+            <button
+              key={tx.id}
+              type="button"
+              onClick={() => setPreviewReceiptTx(tx)}
+              className="group overflow-hidden rounded-2xl border border-border bg-surface text-left transition-transform active:scale-[0.98] cursor-pointer"
+            >
+              <div className="aspect-[4/3] w-full overflow-hidden bg-surface-high">
+                {tx.receiptImage && (
+                  <img
+                    src={tx.receiptImage}
+                    alt={tx.note || "Receipt"}
+                    className="size-full object-cover transition-transform duration-200 group-hover:scale-105"
+                  />
+                )}
+              </div>
+              <div className="space-y-0.5 p-2.5">
+                <p className="truncate text-xs font-semibold text-foreground">
+                  {tx.note || (tx.bucketId ? bucketMap.get(tx.bucketId)?.name : "Receipt")}
+                </p>
+                <div className="flex items-center justify-between gap-1 text-[11px] tabular-nums">
+                  <span className="text-muted">{formatShortDate(tx.date)}</span>
+                  <span className="font-bold text-foreground">
+                    {formatIDR(tx.amount, { compact, masked })}
+                  </span>
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
       ) : (
         <div className="space-y-4">
           {grouped.map((group) => (
@@ -596,7 +830,7 @@ export function ActivityView({
                 </h2>
                 {swipeEnabled && (
                   <span className="text-[10px] text-muted">
-                    Swipe right = again · left = delete
+                    {t(lang, "activity.swipeHint")}
                   </span>
                 )}
               </div>
@@ -634,21 +868,59 @@ export function ActivityView({
         </div>
       )}
 
+      <Sheet
+        open={Boolean(previewReceiptTx)}
+        onOpenChange={(o) => {
+          if (!o) setPreviewReceiptTx(null);
+        }}
+        title={previewReceiptTx?.note || t(lang, "activity.receiptPreview")}
+        description={
+          previewReceiptTx
+            ? `${formatShortDate(previewReceiptTx.date)} · ${formatIDR(
+                previewReceiptTx.amount,
+                { masked }
+              )}`
+            : undefined
+        }
+      >
+        {previewReceiptTx?.receiptImage && (
+          <div className="space-y-3">
+            <img
+              src={previewReceiptTx.receiptImage}
+              alt={previewReceiptTx.note || "Receipt"}
+              className="max-h-[60dvh] w-full rounded-2xl border border-border object-contain bg-surface-high"
+            />
+            <Button
+              variant="primary"
+              className="w-full"
+              onClick={() => {
+                const target = previewReceiptTx;
+                setPreviewReceiptTx(null);
+                onEditTransaction(target);
+              }}
+            >
+              <Icon name="edit" size={16} />
+              <span>{t(lang, "quickAdd.editTitle")}</span>
+            </Button>
+          </div>
+        )}
+      </Sheet>
+
       <ConfirmDialog
         open={Boolean(pendingDeleteTx)}
         onOpenChange={(o) => {
           if (!o) setPendingDeleteTx(null);
         }}
-        title="Delete Transaction?"
-        description={`Remove "${pendingDeleteTx?.note || formatIDR(pendingDeleteTx?.amount ?? 0)}" permanently?`}
-        confirmLabel="Delete"
+        title={t(lang, "activity.deleteTitle")}
+        description={`${t(lang, "activity.deleteDesc")} "${pendingDeleteTx?.note || formatIDR(pendingDeleteTx?.amount ?? 0)}"?`}
+        confirmLabel={t(lang, "activity.delete")}
         tone="danger"
         onConfirm={async () => {
           if (!pendingDeleteTx) return;
           await deleteTransaction(pendingDeleteTx.id);
           scheduleGistAutoSync();
           setPendingDeleteTx(null);
-          onNotify?.("Transaction deleted");
+          onNotify?.(t(lang, "activity.deletedToast"));
         }}
       />
     </div>

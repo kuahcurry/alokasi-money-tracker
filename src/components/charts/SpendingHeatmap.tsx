@@ -3,16 +3,19 @@ import { Icon } from "@/components/ui/Icon";
 import type { NoSpendDay, Transaction } from "@/db/types";
 import { computeDailySpendMap, type DailySpendCell } from "@/lib/analytics";
 import { formatIDR } from "@/lib/currency";
+import { t, type AppLanguage } from "@/lib/i18n";
 import { cn, formatShortDate } from "@/lib/utils";
 
 interface SpendingHeatmapProps {
   transactions: Transaction[];
   noSpendDays: NoSpendDay[];
   masked: boolean;
+  language?: AppLanguage;
   onSelectDate?: (dateISO: string) => void;
 }
 
-const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
+const WEEKDAYS_EN = ["M", "T", "W", "T", "F", "S", "S"];
+const WEEKDAYS_ID = ["S", "S", "R", "K", "J", "S", "M"];
 
 const INTENSITY_CLASSES: Record<DailySpendCell["intensity"], string> = {
   0: "bg-surface-high text-muted border-border/60",
@@ -26,8 +29,10 @@ export function SpendingHeatmap({
   transactions,
   noSpendDays,
   masked,
+  language,
   onSelectDate,
 }: SpendingHeatmapProps) {
+  const weekdays = language === "id" ? WEEKDAYS_ID : WEEKDAYS_EN;
   const now = new Date();
   const [cursor, setCursor] = useState({
     year: now.getFullYear(),
@@ -85,7 +90,7 @@ export function SpendingHeatmap({
       </div>
 
       <div className="grid grid-cols-7 gap-1.5 text-center">
-        {WEEKDAYS.map((wd, idx) => (
+        {weekdays.map((wd, idx) => (
           <span key={idx} className="text-[10px] font-semibold text-muted">
             {wd}
           </span>
@@ -124,7 +129,7 @@ export function SpendingHeatmap({
         <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs tabular-nums">
           <span className="font-medium text-foreground">
             {formatShortDate(selectedCell.date)}
-            {selectedCell.isNoSpend ? " · No-Spend" : ""}
+            {selectedCell.isNoSpend ? ` · ${t(language, "home.noSpend")}` : ""}
           </span>
           {selectedCell.txCount > 0 && onSelectDate ? (
             <button
@@ -149,10 +154,10 @@ export function SpendingHeatmap({
         </div>
       ) : (
         <div className="flex items-center justify-between text-[11px] text-muted">
-          <span>Tap any day to inspect spend</span>
+          <span>{t(language, "insights.heatmapHint")}</span>
           <span className="inline-flex items-center gap-1">
             <span className="size-1.5 rounded-full bg-primary" />
-            <span>No-spend day</span>
+            <span>{t(language, "insights.noSpendDay")}</span>
           </span>
         </div>
       )}

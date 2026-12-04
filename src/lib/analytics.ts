@@ -986,3 +986,162 @@ export function computeCycleCashflowComparison(
     incomeDeltaPct,
   };
 }
+
+export interface SmartCallout {
+  id: string;
+  tone: "warning" | "danger" | "positive" | "info";
+  icon: string;
+  title: string;
+  detail: string;
+  bucketId?: string;
+}
+
+export function computeSmartCallouts(params: {
+  summary: CycleSummary;
+  cycleTransactions: Transaction[];
+  prevCycleTransactions: Transaction[];
+  hiddenFees: HiddenFeesSummary;
+  cashflow: CycleCashflowComparison;
+  language?: "en" | "id";
+  masked?: boolean;
+}): SmartCallout[] {
+  const {
+    summary,
+    cycleTransactions,
+    prevCycleTransactions,
+    hiddenFees,
+    cashflow,
+    language = "en",
+    masked = false,
+  } = params;
+  const isId = language === "id";
+  const callouts: SmartCallout[] = [];
+
+  // 1. Most over-budget bucket
+  const overBuckets = summary.bucketStats
+    .filter((b) => b.remaining < 0)
+    .sort((a, b) => a.remaining - b.remaining);
+  if (overBuckets.length > 0) {
+    const worst = overBuckets[0];
+    const deficit = Math.abs(worst.remaining);
+    const amtText = formatIDR(deficit, { compact: true, masked });
+    callouts.push({
+      id: `over_${worst.bucket.id}`,
+      tone: "danger",
+      icon: "warning",
+      title: isId
+        ? `Pos ${worst.bucket.name} lewat ${amtText}`
+        : `${worst.bucket.name} is over by ${amtText}`,
+      detail: isId
+        ? "Ketuk untuk tutup defisit langsung dari pos lain yang surplus."
+        : "Tap to cover the deficit from a surplus bucket in 1 tap.",
+      bucketId: worst.bucket.id,
+    });
+  }
+
+  // 2. Biggest bucket spending spike vs previous cycle
+  const currByBucket = new Map<string, number>();
+  for (const tx of cycleTransactions) {
+    if (tx.type !== "expense") continue;
+    if (tx.splits?.length) {
+      for (const s of tx.splits) {
+        currByBucket.set(s.bucketId, (currByBucket.get(s.bucketId) ?? 0) + s.amount);
+      }
+    } else if (tx.bucketId) {
+      currByBucket.set(tx.bucketId, (currByBucket.get(tx.bucketId) ?? 0) + getExpenseTotal(tx));
+    }
+  }
+
+  const prevByBucket = new Map<string, number>();
+  for (const tx of prevCycleTransactions) {
+    if (tx.type !== "expense") continue;
+    if (tx.splits?.length) {
+      for (const s of tx.splits) {
+        prevByBucket.set(s.bucketId, (prevByBucket.get(s.bucketId) ?? 0) + s.amount);
+      }
+    } else if (tx.bucketId) {
+      prevByBucket.set(tx.bucketId, (prevByBucket.get(tx.bucketId) ?? 0) + getExpenseTotal(tx));
+    }
+  }
+
+  let topSpike: {
+    bucketId: string;
+    name: string;
+    pct: number;
+    curr: number;
+    prev: number;
+  } | null = null;
+
+  for (const stat of summary.bucketStats) {
+    const curr = currByBucket.get(stat.bucket.id) ?? 0;
+    const prev = prevByBucket.get(stat.bucket.id) ?? 0;
+    if (curr >= 50_000 && prev >= 50_000) {
+      const pct = Math.round(((curr - prev) / prev) * 100);
+      if (pct >= 20 && (!topSpike || pct > topSpike.pct)) {
+        topSpike = {
+          bucketId: stat.bucket.id,
+          name: stat.bucket.name,
+          pct,
+          curr,
+          prev,
+        };
+      }
+    }
+  }
+
+  if (topSpike) {
+    const currTxt = formatIDR(topSpike.curr, { compact: true, masked });
+    const prevTxt = formatIDR(topSpike.prev, { compact: true, masked });
+    callouts.push({
+      id: `spike_${topSpike.bucketId}`,
+      tone: "warning",
+      icon: "trending_up",
+      title: isId
+        ? `${topSpike.name} naik +${topSpike.pct}% vs siklus lalu`
+        : `${topSpike.name} is +${topSpike.pct}% vs last cycle`,
+      detail: isId
+        ? `${currTxt} di siklus ini dibanding ${prevTxt} sebelumnya.`
+        : `${currTxt} this cycle vs ${prevTxt} in the previous cycle.`,
+      bucketId: topSpike.bucketId,
+    });
+  }
+
+  // 3. Hidden fees accumulation
+  if (hiddenFees.combinedTotal >= 15_000) {
+    const feeTxt = formatIDR(hiddenFees.combinedTotal, { compact: true, masked });
+    callouts.push({
+      id: "hidden_fees",
+      tone: "info",
+      icon: "receipt",
+      title: isId
+        ? `Biaya Admin & Parkir tembus ${feeTxt}`
+        : `Biaya Admin & Parkir hit ${feeTxt}`,
+      detail: isId
+        ? `Dari ${hiddenFees.totalTxWithFees} transaksi (${hiddenFees.pctOfCycleSpend}% dari total belanja).`
+        : `Across ${hiddenFees.totalTxWithFees} transactions (${hiddenFees.pctOfCycleSpend}% of spend).`,
+    });
+  }
+
+  // 4. Positive savings / spending reduction win
+  if (
+    cashflow.expenseDeltaPct !== null &&
+    cashflow.expenseDeltaPct <= -10 &&
+    cashflow.currentExpense > 0 &&
+    callouts.length < 3
+  ) {
+    const absPct = Math.abs(Math.round(cashflow.expenseDeltaPct));
+    callouts.push({
+      id: "spend_drop_win",
+      tone: "positive",
+      icon: "verified",
+      title: isId
+        ? `Belanja ${absPct}% lebih hemat dari siklus lalu`
+        : `Spending is ${absPct}% lower than last cycle`,
+      detail: isId
+        ? "Ritme keuanganmu lagi bagus — pertahankan sampai akhir siklus!"
+        : "Strong pacing — keep this momentum through the cycle.",
+    });
+  }
+
+  return callouts.slice(0, 3);
+}

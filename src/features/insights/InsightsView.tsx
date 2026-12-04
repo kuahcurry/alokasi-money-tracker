@@ -27,6 +27,7 @@ import {
   computeMonthlyTrends,
   computeMonthlyWrapped,
   computeNetLiquidSummary,
+  computeSmartCallouts,
   computeTopTags,
   formatMonthlyReportText,
 } from "@/lib/analytics";
@@ -106,6 +107,19 @@ export function InsightsView({
   const cashflow = useMemo(
     () => computeCycleCashflowComparison(cycleTransactions, prevCycleTransactions),
     [cycleTransactions, prevCycleTransactions]
+  );
+  const smartCallouts = useMemo(
+    () =>
+      computeSmartCallouts({
+        summary,
+        cycleTransactions,
+        prevCycleTransactions,
+        hiddenFees,
+        cashflow,
+        language: lang,
+        masked,
+      }),
+    [summary, cycleTransactions, prevCycleTransactions, hiddenFees, cashflow, lang, masked]
   );
   const weeklyReport = useMemo(
     () =>
@@ -452,6 +466,54 @@ export function InsightsView({
           </p>
         </Card>
       </div>
+
+      {/* Smart Spend Callouts */}
+      {smartCallouts.length > 0 && (
+        <Card className="space-y-2.5 p-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-foreground">
+              {t(lang, "insights.smartCallouts")}
+            </h2>
+            <Icon name="auto_awesome" size={16} className="text-primary" />
+          </div>
+          <div className="space-y-2">
+            {smartCallouts.map((c) => (
+              <div
+                key={c.id}
+                className={cn(
+                  "flex items-start gap-2.5 rounded-2xl border p-3 text-xs",
+                  c.tone === "danger"
+                    ? "border-danger/30 bg-danger/10"
+                    : c.tone === "warning"
+                      ? "border-warning/30 bg-warning/10"
+                      : c.tone === "positive"
+                        ? "border-primary/30 bg-primary/10"
+                        : "border-info/30 bg-info/10"
+                )}
+              >
+                <Icon
+                  name={c.icon}
+                  size={16}
+                  className={cn(
+                    "mt-0.5 shrink-0",
+                    c.tone === "danger"
+                      ? "text-danger"
+                      : c.tone === "warning"
+                        ? "text-warning"
+                        : c.tone === "positive"
+                          ? "text-primary"
+                          : "text-info"
+                  )}
+                />
+                <div className="min-w-0">
+                  <p className="font-semibold text-foreground">{c.title}</p>
+                  <p className="mt-0.5 text-[11px] text-muted">{c.detail}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {/* Unified Insights Hub: Net Liquid, Hidden Fees, Daily Limits, Email Reports */}
       <Card className="space-y-3.5 p-4">
@@ -979,6 +1041,7 @@ export function InsightsView({
           transactions={allTransactions}
           noSpendDays={noSpendDays}
           masked={masked}
+          language={lang}
           onSelectDate={onInspectDate}
         />
       </Card>
@@ -1051,9 +1114,11 @@ export function InsightsView({
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
-            6-Month Spend Trend
+            {t(lang, "insights.sixMonthTrend")}
           </h2>
-          <span className="text-[11px] text-muted">Dashed = allowance</span>
+          <span className="text-[11px] text-muted">
+            {t(lang, "insights.dashedAllowance")}
+          </span>
         </div>
         <TrendBarChart points={trends} masked={masked} />
       </Card>
@@ -1061,12 +1126,14 @@ export function InsightsView({
       {/* C5: Top Tags */}
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground">Top Tags</h2>
+          <h2 className="text-sm font-semibold text-foreground">
+            {t(lang, "insights.topTags")}
+          </h2>
           <Icon name="tag" size={16} className="text-muted" />
         </div>
         {topTags.length === 0 ? (
           <p className="py-3 text-center text-xs text-muted">
-            Add #tags when logging expenses to track micro-habits like #coffee or #food.
+            {t(lang, "insights.topTagsEmpty")}
           </p>
         ) : (
           <div className="space-y-2">
@@ -1092,13 +1159,13 @@ export function InsightsView({
       <Sheet
         open={wrappedOpen}
         onOpenChange={setWrappedOpen}
-        title="Monthly Wrapped"
-        description={`Executive conclusion for ${summary.cycle.label}`}
+        title={t(lang, "wrapped.title")}
+        description={`${t(lang, "wrapped.subtitle")} ${summary.cycle.label}`}
       >
         <div className="space-y-4">
           <Card tone="high" className="space-y-1 p-5 text-center">
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Health Grade {health.grade} · {health.score}/100
+              {t(lang, "wrapped.grade")} {health.grade} · {health.score}/100
             </p>
             <p
               className={cn(
@@ -1109,25 +1176,26 @@ export function InsightsView({
               {formatIDR(wrapped.totalSaved, { masked })}
             </p>
             <p className="text-xs text-muted tabular-nums">
-              Savings rate {wrapped.savingsRatePct}% · {wrapped.txCount} expenses logged
+              {t(lang, "wrapped.savingsRate")} {wrapped.savingsRatePct}% · {wrapped.txCount}{" "}
+              {t(lang, "wrapped.expensesLogged")}
             </p>
           </Card>
 
           <div className="grid grid-cols-2 gap-2.5">
             <Card className="p-3.5">
-              <p className="text-[11px] text-muted">Total Spent</p>
+              <p className="text-[11px] text-muted">{t(lang, "wrapped.totalSpent")}</p>
               <p className="mt-1 text-base font-bold text-foreground tabular-nums">
                 {formatIDR(wrapped.totalSpent, { compact: true, masked })}
               </p>
             </Card>
             <Card className="p-3.5">
-              <p className="text-[11px] text-muted">Daily Average</p>
+              <p className="text-[11px] text-muted">{t(lang, "wrapped.dailyAvg")}</p>
               <p className="mt-1 text-base font-bold text-foreground tabular-nums">
                 {formatIDR(wrapped.avgDailySpend, { compact: true, masked })}
               </p>
             </Card>
             <Card className="p-3.5">
-              <p className="text-[11px] text-muted">Best Managed Bucket</p>
+              <p className="text-[11px] text-muted">{t(lang, "wrapped.bestBucket")}</p>
               <p className="mt-1 truncate text-sm font-bold text-primary">
                 {wrapped.bestManagedBucket
                   ? `${wrapped.bestManagedBucket.name} (${wrapped.bestManagedBucket.spentPct}%)`
@@ -1135,9 +1203,9 @@ export function InsightsView({
               </p>
             </Card>
             <Card className="p-3.5">
-              <p className="text-[11px] text-muted">No-Spend Days</p>
+              <p className="text-[11px] text-muted">{t(lang, "wrapped.noSpendDays")}</p>
               <p className="mt-1 text-base font-bold text-foreground tabular-nums">
-                {wrapped.noSpendCount} days
+                {wrapped.noSpendCount} {t(lang, "wrapped.daysUnit")}
               </p>
             </Card>
           </div>
@@ -1145,7 +1213,7 @@ export function InsightsView({
           {wrapped.biggestExpense && (
             <Card className="flex items-center justify-between p-4">
               <div>
-                <p className="text-[11px] text-muted">Biggest Expense</p>
+                <p className="text-[11px] text-muted">{t(lang, "wrapped.biggestExpense")}</p>
                 <p className="text-sm font-semibold text-foreground">
                   {wrapped.biggestExpense.note}
                 </p>
@@ -1161,7 +1229,7 @@ export function InsightsView({
 
           {wrapped.topTag && (
             <Card className="flex items-center justify-between p-4">
-              <span className="text-xs text-muted">Most Used Tag</span>
+              <span className="text-xs text-muted">{t(lang, "wrapped.topTag")}</span>
               <span className="text-sm font-bold text-primary">
                 #{wrapped.topTag}
               </span>
@@ -1170,7 +1238,9 @@ export function InsightsView({
 
           <Button variant="tonal" className="w-full" onClick={handleCopySummary}>
             <Icon name={copiedReport ? "check" : "content_copy"} size={16} />
-            <span>{copiedReport ? "Copied Monthly Summary" : "Copy Monthly Summary"}</span>
+            <span>
+              {copiedReport ? t(lang, "insights.copied") : t(lang, "wrapped.copySummary")}
+            </span>
           </Button>
         </div>
       </Sheet>

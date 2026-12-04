@@ -13,22 +13,36 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "0.1.7.1",
+    version: "0.1.8",
     date: "Dec 2026",
     en: {
-      features: [],
+      features: [
+        "Quick Date & Period Filter in Activity (Today, 7 Days, This Cycle, or Pick Date) right alongside search.",
+        "Receipt Filter & Gallery in Activity — filter transactions with attached receipts and browse them in a visual gallery.",
+        "1-Tap Cover Deficit Rebalance — cover an over-budget bucket directly from a surplus bucket with one tap.",
+        "Smart Spend Callouts in Insights & Home highlighting category spikes, hidden fee totals, and savings wins.",
+        "Expandable Version History inside What's New so you can browse past release notes anytime.",
+      ],
       fixes: [
-        "Restored the original blue Android app launcher icon.",
-        "Updated the Home page top-left logo to match the blue app icon.",
-        "Added 4-part version support (e.g. 0.1.7.1) to the in-app update checker.",
+        "Restored the original blue Android app launcher icon and matched the Home header logo to it.",
+        "Moved Quick Log 1-tap suggestions right below the Note & Date row for faster logging.",
+        "Completed Bahasa Indonesia localization across Insights, Heatmap, Monthly Wrapped, and Activity.",
+        "Added 4-part version support to the in-app update checker.",
       ],
     },
     id: {
-      features: [],
+      features: [
+        "Filter Tanggal & Periode Cepat di Aktivitas (Hari Ini, 7 Hari, Siklus Ini, atau Pilih Tanggal).",
+        "Filter & Galeri Struk di Aktivitas — cari transaksi berstruk dan lihat semua foto struk dalam galeri.",
+        "Tombol 1-Ketuk Tutup Defisit Pos — langsung geser sisa dari pos lain yang masih surplus saat ada pos lewat batas.",
+        "Sorotan Pintar (Smart Callouts) di Analisa & Beranda untuk mendeteksi lonjakan belanja, akumulasi biaya admin/parkir, dan rekor hemat.",
+        "Riwayat Versi di pop-up Yang Baru supaya kamu bisa lihat catatan rilis versi-versi sebelumnya.",
+      ],
       fixes: [
-        "Mengembalikan ikon aplikasi Android biru seperti sebelumnya.",
-        "Menyamakan logo di pojok kiri atas halaman Beranda dengan ikon aplikasi biru.",
-        "Mendukung pengecekan versi 4-bagian (misal 0.1.7.1) di fitur Cek Update.",
+        "Mengembalikan ikon aplikasi Android biru seperti sebelumnya dan menyamakan logo di pojok kiri atas Beranda.",
+        "Memindahkan pintasan cepat Catat Cepat tepat di bawah kolom Catatan & Tanggal.",
+        "Melengkapi terjemahan Bahasa Indonesia di Analisa, Peta Belanja, Kilas Bulanan, dan Aktivitas.",
+        "Menambahkan dukungan perbandingan versi 4-bagian di fitur Cek Update.",
       ],
     },
   },

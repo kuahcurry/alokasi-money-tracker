@@ -8,7 +8,13 @@ import { Icon } from "@/components/ui/Icon";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
-import { logRecurringRuleNow, toggleNoSpendDay, togglePrivacyBlur } from "@/db/actions";
+import {
+  logRecurringRuleNow,
+  saveTransaction,
+  toggleNoSpendDay,
+  togglePrivacyBlur,
+} from "@/db/actions";
+import { scheduleGistAutoSync } from "@/lib/autoSync";
 import type {
   AppSettings,
   Bucket,
@@ -23,6 +29,8 @@ import { getTransactionFees } from "@/lib/allocator";
 import {
   computeCycleCashflowComparison,
   computeDisciplineStreaks,
+  computeHiddenFeesSummary,
+  computeSmartCallouts,
 } from "@/lib/analytics";
 import { formatIDR } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
@@ -100,6 +108,7 @@ export function DashboardView({
   onCelebrate,
 }: DashboardViewProps) {
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
+  const [coveringDeficit, setCoveringDeficit] = useState(false);
   const masked = settings.privacyBlur;
   const compact = settings.compactNumbers ?? true;
   const lowThresh = settings.lowBalanceThreshold ?? 50_000;
@@ -170,6 +179,61 @@ export function DashboardView({
   }, [cycleTransactions, selectedBucketId]);
 
   const recentTransactions = cycleTransactions.slice(0, 5);
+
+  const hiddenFees = useMemo(
+    () => computeHiddenFeesSummary(cycleTransactions, summary.totalSpent),
+    [cycleTransactions, summary.totalSpent]
+  );
+
+  const smartCallouts = useMemo(
+    () =>
+      computeSmartCallouts({
+        summary,
+        cycleTransactions,
+        prevCycleTransactions,
+        hiddenFees,
+        cashflow,
+        language: lang,
+        masked,
+      }),
+    [summary, cycleTransactions, prevCycleTransactions, hiddenFees, cashflow, lang, masked]
+  );
+
+  const surplusBucketsForSelected = useMemo(() => {
+    if (!selectedStat || selectedStat.remaining >= 0) return [];
+    return summary.bucketStats
+      .filter((b) => b.bucket.id !== selectedStat.bucket.id && b.remaining > 0)
+      .sort((a, b) => b.remaining - a.remaining)
+      .slice(0, 3);
+  }, [selectedStat, summary.bucketStats]);
+
+  const handleCoverDeficit = async (fromBucketId: string, fromBucketName: string, amount: number) => {
+    if (!selectedStat || amount <= 0 || coveringDeficit) return;
+    setCoveringDeficit(true);
+    try {
+      await saveTransaction({
+        cycleKey: summary.cycle.cycleKey,
+        date: todayISO,
+        type: "bucket_transfer",
+        amount,
+        fromBucketId,
+        toBucketId: selectedStat.bucket.id,
+        walletId: wallets[0]?.id ?? "w_bank",
+        note: `${t(lang, "buckets.coverNote")} (${fromBucketName} -> ${selectedStat.bucket.name})`,
+        tags: [],
+      });
+      void triggerHaptic("success");
+      scheduleGistAutoSync();
+      onCelebrate?.();
+      onNotify(
+        lang === "id"
+          ? `Tutup defisit ${formatIDR(amount, { compact: true })} dari ${fromBucketName}`
+          : `Covered ${formatIDR(amount, { compact: true })} from ${fromBucketName}`
+      );
+    } finally {
+      setCoveringDeficit(false);
+    }
+  };
 
   return (
     <div className="space-y-5 pb-4">
@@ -858,6 +922,58 @@ export function DashboardView({
         </div>
       </section>
 
+      {/* Smart Spend Callout Highlight */}
+      {smartCallouts.length > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            void triggerHaptic("light");
+            const first = smartCallouts[0];
+            if (first.bucketId && first.tone === "danger") {
+              setSelectedBucketId(first.bucketId);
+            } else {
+              onNavigateTab("insights");
+            }
+          }}
+          className={cn(
+            "flex w-full items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer",
+            smartCallouts[0].tone === "danger"
+              ? "border-danger/30 bg-danger/10"
+              : smartCallouts[0].tone === "warning"
+                ? "border-warning/30 bg-warning/10"
+                : smartCallouts[0].tone === "positive"
+                  ? "border-primary/30 bg-primary/10"
+                  : "border-info/30 bg-info/10"
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Icon
+              name={smartCallouts[0].icon}
+              size={18}
+              className={cn(
+                "shrink-0",
+                smartCallouts[0].tone === "danger"
+                  ? "text-danger"
+                  : smartCallouts[0].tone === "warning"
+                    ? "text-warning"
+                    : smartCallouts[0].tone === "positive"
+                      ? "text-primary"
+                      : "text-info"
+              )}
+            />
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-foreground">
+                {smartCallouts[0].title}
+              </p>
+              <p className="truncate text-[11px] text-muted">
+                {smartCallouts[0].detail}
+              </p>
+            </div>
+          </div>
+          <Icon name="chevron_right" size={18} className="shrink-0 text-muted" />
+        </button>
+      )}
+
       {/* Recent Activity */}
       <section className="space-y-2">
         <div className="flex items-center justify-between px-1">
@@ -944,6 +1060,48 @@ export function DashboardView({
               </div>
             </Card>
 
+            {/* 1-Tap Cover Deficit Rebalance */}
+            {selectedStat.remaining < 0 && surplusBucketsForSelected.length > 0 && (
+              <div className="space-y-2.5 rounded-2xl border border-danger/30 bg-danger/8 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-danger">
+                    <Icon name="balance" size={16} />
+                    <span>{t(lang, "buckets.coverDeficitTitle")}</span>
+                  </div>
+                  <span className="text-xs font-bold text-danger tabular-nums">
+                    {formatIDR(Math.abs(selectedStat.remaining), { compact: true, masked })}
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted">
+                  {t(lang, "buckets.coverDeficitDesc")}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {surplusBucketsForSelected.map((src) => {
+                    const coverAmt = Math.min(
+                      Math.abs(selectedStat.remaining),
+                      src.remaining
+                    );
+                    return (
+                      <button
+                        key={src.bucket.id}
+                        type="button"
+                        disabled={coveringDeficit}
+                        onClick={() =>
+                          handleCoverDeficit(src.bucket.id, src.bucket.name, coverAmt)
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-surface px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary hover:bg-primary/10 disabled:opacity-50 cursor-pointer tabular-nums"
+                      >
+                        <Icon name={src.bucket.icon} size={14} className="text-primary" />
+                        <span>
+                          {src.bucket.name} ({formatIDR(coverAmt, { compact: true, masked })})
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-2.5">
               <Button
                 variant="primary"
@@ -954,7 +1112,7 @@ export function DashboardView({
                 }}
               >
                 <Icon name="add" size={18} />
-                <span>Log Expense</span>
+                <span>{t(lang, "buckets.logExpenseBtn")}</span>
               </Button>
               <Button
                 variant="tonal"
@@ -965,7 +1123,7 @@ export function DashboardView({
                 }}
               >
                 <Icon name="swap_horiz" size={18} />
-                <span>Transfer Funds</span>
+                <span>{t(lang, "buckets.transferFundsBtn")}</span>
               </Button>
             </div>
 
