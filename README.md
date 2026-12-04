@@ -1,6 +1,6 @@
 # Alokasi
 
-**Version `0.1.5`** · Offline-first, mobile-first **IDR allowance & personal finance tracker** for **Android (Capacitor 7 APK)** and **PWA**.
+**Version `0.1.6`** · Offline-first, mobile-first **IDR allowance & personal finance tracker** for **Android (Capacitor 7 APK)** and **PWA**.
 
 Built around percentage-based budget envelopes, fast receipt capture from Indonesian m-banking and e-wallets, grouped payment accounts, and deep monthly insights—with **OLED True-Black** and **Light** themes and full **English / Bahasa Indonesia** (`EN` / `ID`) support.
 
@@ -33,7 +33,8 @@ Built around percentage-based budget envelopes, fast receipt capture from Indone
 - **Monthly Health Score & Conclusions:** 100-point score across **Savings**, early-cycle-aware **Pacing**, **Bucket Adherence**, and calm-day **Habits**, paired with data-driven Monthly Conclusions and a shareable **Monthly Wrapped** summary.
 - **Biaya Admin & Parkir Accumulation:** Dedicated Insights card tracking how much you spend each cycle on transfer, top-up, and parking fees (total, transaction count, and `%` of spend).
 - **Visual Analytics:** Interactive SVG Spending Breakdown Donut, Daily Spending Calendar Heatmap with No-Spend markers, Bucket Burn-Rate Pace bars, 6-Month Spending & Savings Trend chart, and Top `#tags`.
-- **Money Calculator & Affordability Check:** Built-in IDR expression calculator (`rb` / `jt` shorthands), dining **Tax (PB1/PPN) & Discount** calculator, daily-to-bucket reverse planner, and **Can I Afford It?** safe-per-day impact preview.
+- **Money Calculator & Smart Affordability / Savings Study:** Built-in IDR expression calculator (`rb` / `jt` shorthands), dining **Tax (PB1/PPN) & Discount** calculator, and **Can I Afford?** with both **Buy Now** bucket impact preview and **Save For It** multi-month savings study (compares against your real monthly savings capacity, includes a **Bucket Trim Simulator** `+5% / +10% / +15%`, and converts into a tracked Savings Goal in 1 tap).
+- **Weekly & Monthly Email Reports:** 1-tap pre-filled **Email Report** (`mailto:`) & copyable summary in Insights + Sunday local reminder + optional automated background HTML emails via [email-reports.yml](.github/workflows/email-reports.yml).
 
 ### Discipline, Live FX, Security & Preferences
 - **Plan Hub:** Savings Goals & Sinking Funds, Impulse-Buy Cooldown Wishlist (`24h`–`7d`), IOU Ledger, Recurring Bills, and No-Spend Day / Pace Streaks.
@@ -118,3 +119,18 @@ All data stays local on your device by default. You can export full **JSON** bac
 1. Create a free project at [supabase.com](https://supabase.com).
 2. Run [supabase/schema.sql](supabase/schema.sql) in the Supabase **SQL Editor**.
 3. Open **Settings -> Cloud Sync -> Supabase** in Alokasi, enter your **Project URL** and **Anon Public Key** (or set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in `.env`), and sign in.
+
+---
+
+## Automated Weekly & Monthly Email Reports (Optional, $0)
+
+If you use **Private GitHub Gist Sync**, [email-reports.yml](.github/workflows/email-reports.yml) can automatically email you a formatted HTML **Weekly Report** (every Sunday 20:00 WIB) and **Monthly Report** (1st of every month 08:00 WIB):
+
+1. Enable **2-Step Verification** on your Google account and create a **Gmail App Password** (16 characters).
+2. In your GitHub repo **Settings -> Secrets and variables -> Actions**, add these 5 secrets:
+   - `ALOKASI_GIST_ID`: your secret Gist ID (visible in Settings -> Cloud Sync -> GitHub Gist)
+   - `ALOKASI_GIST_TOKEN`: your GitHub classic PAT with `gist` scope
+   - `GMAIL_USER`: your Gmail address
+   - `GMAIL_APP_PASSWORD`: your 16-character Gmail App Password
+   - `REPORT_RECIPIENT_EMAIL`: destination email address
+3. You can also test either report anytime from **Actions -> Scheduled Email Reports -> Run workflow**.

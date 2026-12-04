@@ -46,7 +46,11 @@ import {
 } from "@/lib/gistSync";
 import { triggerHaptic } from "@/lib/haptics";
 import { t, type AppLanguage } from "@/lib/i18n";
-import { sendTestNotification, syncDailyReminder } from "@/lib/notifications";
+import {
+  sendTestNotification,
+  syncDailyReminder,
+  syncWeeklyReportReminder,
+} from "@/lib/notifications";
 import {
   generateSalt,
   getBiometricStatus,
@@ -146,6 +150,12 @@ export function SettingsView({
   );
   const [billReminderDraft, setBillReminderDraft] = useState(
     settings.billReminderEnabled ?? true
+  );
+  const [reportEmailDraft, setReportEmailDraft] = useState(
+    settings.reportEmail ?? ""
+  );
+  const [weeklyReportReminderDraft, setWeeklyReportReminderDraft] = useState(
+    Boolean(settings.weeklyReportReminder)
   );
   const [reminderBusy, setReminderBusy] = useState(false);
 
@@ -563,10 +573,13 @@ export function SettingsView({
     setReminderBusy(true);
     try {
       const res = await syncDailyReminder(dailyReminderDraft, dailyTimeDraft);
+      await syncWeeklyReportReminder(weeklyReportReminderDraft);
       await updateSettings({
         dailyReminderEnabled: dailyReminderDraft,
         dailyReminderTime: dailyTimeDraft,
         billReminderEnabled: billReminderDraft,
+        reportEmail: reportEmailDraft.trim() || undefined,
+        weeklyReportReminder: weeklyReportReminderDraft,
       });
       setRemindersSheetOpen(false);
       onNotify(res.message);
@@ -962,6 +975,8 @@ export function SettingsView({
             setDailyReminderDraft(Boolean(settings.dailyReminderEnabled));
             setDailyTimeDraft(settings.dailyReminderTime ?? "20:30");
             setBillReminderDraft(settings.billReminderEnabled ?? true);
+            setReportEmailDraft(settings.reportEmail ?? "");
+            setWeeklyReportReminderDraft(Boolean(settings.weeklyReportReminder));
             setRemindersSheetOpen(true);
           }}
           className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
@@ -1687,6 +1702,59 @@ export function SettingsView({
             >
               <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
             </Switch.Root>
+          </div>
+
+          <div className="space-y-2.5 border-t border-border pt-3">
+            <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
+              Weekly &amp; Monthly Email Reports
+            </span>
+
+            <div className="space-y-1">
+              <label className="text-[11px] text-muted">
+                Recipient Email (pre-fills 1-tap Email Report in Insights)
+              </label>
+              <input
+                type="email"
+                value={reportEmailDraft}
+                onChange={(e) => setReportEmailDraft(e.target.value)}
+                placeholder="you@gmail.com"
+                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-border bg-surface-high px-3.5 py-3">
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  Sunday Weekly Report Reminder
+                </p>
+                <p className="text-xs text-muted">
+                  Local reminder every Sunday at 20:00
+                </p>
+              </div>
+              <Switch.Root
+                checked={weeklyReportReminderDraft}
+                onCheckedChange={setWeeklyReportReminderDraft}
+                className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+              >
+                <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+              </Switch.Root>
+            </div>
+
+            <div className="rounded-2xl border border-border bg-surface-high p-3 text-[11px] leading-relaxed text-muted">
+              <p className="font-semibold text-foreground">
+                Automatic Background Emails (GitHub Actions + Gist)
+              </p>
+              <p className="mt-1">
+                With GitHub Gist Sync enabled, add{" "}
+                <code className="text-foreground">ALOKASI_GIST_ID</code>,{" "}
+                <code className="text-foreground">ALOKASI_GIST_TOKEN</code>,{" "}
+                <code className="text-foreground">GMAIL_USER</code>,{" "}
+                <code className="text-foreground">GMAIL_APP_PASSWORD</code>, and{" "}
+                <code className="text-foreground">REPORT_RECIPIENT_EMAIL</code> to your
+                repo Secrets to receive automated Sunday Weekly &amp; 1st-of-month
+                Monthly HTML reports.
+              </p>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-2 pt-1">

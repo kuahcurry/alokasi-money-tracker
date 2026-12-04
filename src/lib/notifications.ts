@@ -2,6 +2,7 @@ import { Capacitor } from "@capacitor/core";
 import { LocalNotifications } from "@capacitor/local-notifications";
 
 export const DAILY_REMINDER_ID = 1001;
+export const WEEKLY_REPORT_REMINDER_ID = 1002;
 export const TEST_NOTIFICATION_ID = 1099;
 
 function parseTimeHHMM(raw: string): { hour: number; minute: number } {
@@ -86,6 +87,59 @@ export async function syncDailyReminder(
   return {
     scheduled: true,
     message: "Reminder preference saved (scheduled daily on Android APK)",
+  };
+}
+
+export async function syncWeeklyReportReminder(
+  enabled: boolean
+): Promise<{ scheduled: boolean; message: string }> {
+  if (isNativeCapacitor()) {
+    try {
+      await LocalNotifications.cancel({
+        notifications: [{ id: WEEKLY_REPORT_REMINDER_ID }],
+      });
+    } catch {
+      // Ignore if not previously scheduled
+    }
+
+    if (!enabled) {
+      return { scheduled: false, message: "Weekly report reminder turned off" };
+    }
+
+    let perms = await LocalNotifications.checkPermissions();
+    if (perms.display !== "granted") {
+      perms = await LocalNotifications.requestPermissions();
+    }
+    if (perms.display !== "granted") {
+      throw new Error("Notification permission denied in Android settings");
+    }
+
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: WEEKLY_REPORT_REMINDER_ID,
+          title: "Alokasi Weekly Report Ready",
+          body: "Open Insights to review or email your 7-day spending summary.",
+          schedule: {
+            on: { weekday: 1, hour: 20, minute: 0 },
+            allowWhileIdle: true,
+          },
+          sound: "default",
+        },
+      ],
+    });
+
+    return {
+      scheduled: true,
+      message: "Weekly report reminder set for Sundays at 20:00",
+    };
+  }
+
+  return {
+    scheduled: enabled,
+    message: enabled
+      ? "Weekly report reminder saved (fires Sundays 20:00 on Android APK)"
+      : "Weekly report reminder turned off",
   };
 }
 

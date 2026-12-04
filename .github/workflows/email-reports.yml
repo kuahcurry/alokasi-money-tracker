@@ -1,0 +1,85 @@
+name: Scheduled Email Reports
+
+on:
+  schedule:
+    # Weekly report: Every Sunday at 20:00 WIB (13:00 UTC)
+    - cron: "0 13 * * 0"
+    # Monthly report: 1st of every month at 08:00 WIB (01:00 UTC)
+    - cron: "0 1 1 * *"
+  workflow_dispatch:
+    inputs:
+      report_type:
+        description: "Report period to generate and email"
+        required: true
+        default: "weekly"
+        type: choice
+        options:
+          - weekly
+          - monthly
+
+jobs:
+  send-report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check required secrets
+        id: check
+        env:
+          ALOKASI_GIST_ID: ${{ secrets.ALOKASI_GIST_ID }}
+          ALOKASI_GIST_TOKEN: ${{ secrets.ALOKASI_GIST_TOKEN }}
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          REPORT_RECIPIENT_EMAIL: ${{ secrets.REPORT_RECIPIENT_EMAIL }}
+        run: |
+          if [ -z "$ALOKASI_GIST_ID" ] || [ -z "$ALOKASI_GIST_TOKEN" ] || [ -z "$GMAIL_USER" ] || [ -z "$GMAIL_APP_PASSWORD" ] || [ -z "$REPORT_RECIPIENT_EMAIL" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Email report secrets not configured yet. Add ALOKASI_GIST_ID, ALOKASI_GIST_TOKEN, GMAIL_USER, GMAIL_APP_PASSWORD, and REPORT_RECIPIENT_EMAIL in repo Secrets."
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.check.outputs.ready == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Determine report type
+        if: steps.check.outputs.ready == 'true'
+        id: period
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "type=${{ github.event.inputs.report_type }}" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event.schedule }}" = "0 1 1 * *" ]; then
+            echo "type=monthly" >> "$GITHUB_OUTPUT"
+          else
+            echo "type=weekly" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate HTML report from private Gist
+        if: steps.check.outputs.ready == 'true'
+        id: gen
+        env:
+          ALOKASI_GIST_ID: ${{ secrets.ALOKASI_GIST_ID }}
+          ALOKASI_GIST_TOKEN: ${{ secrets.ALOKASI_GIST_TOKEN }}
+          REPORT_TYPE: ${{ steps.period.outputs.type }}
+        run: |
+          node scripts/generate-email-report.mjs
+          SUBJECT=$(cat report-subject.txt)
+          echo "subject=$SUBJECT" >> "$GITHUB_OUTPUT"
+
+      - name: Send HTML report via Gmail SMTP
+        if: steps.check.outputs.ready == 'true'
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.GMAIL_USER }}
+          password: ${{ secrets.GMAIL_APP_PASSWORD }}
+          subject: ${{ steps.gen.outputs.subject }}
+          to: ${{ secrets.REPORT_RECIPIENT_EMAIL }}
+          from: Alokasi Reports <${{ secrets.GMAIL_USER }}>
+          html_body: file://report.html

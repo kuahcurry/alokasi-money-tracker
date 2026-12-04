@@ -598,6 +598,7 @@ export default function App() {
             <InsightsView
               settings={settings}
               summary={summary}
+              buckets={buckets}
               cycleTransactions={cycleTransactions}
               prevCycleTransactions={prevCycleTransactions}
               allTransactions={allTransactions}
@@ -819,6 +820,9 @@ export default function App() {
         open={affordOpen}
         onOpenChange={setAffordOpen}
         summary={summary}
+        settings={settings}
+        allTransactions={allTransactions}
+        savingsGoalsCount={savingsGoals.length}
         masked={settings.privacyBlur}
         language={settings.language}
         onNotify={setToast}

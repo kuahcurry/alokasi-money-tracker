@@ -53,6 +53,8 @@ export interface AppSettings {
   dailyReminderEnabled?: boolean;
   dailyReminderTime?: string;
   billReminderEnabled?: boolean;
+  reportEmail?: string;
+  weeklyReportReminder?: boolean;
   soundEffects?: boolean;
   hapticsEnabled?: boolean;
   language?: "en" | "id";

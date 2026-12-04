@@ -9,8 +9,10 @@ import { Icon } from "@/components/ui/Icon";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
+import { SlidingSegmentedControl } from "@/components/ui/SlidingSegmentedControl";
 import type {
   AppSettings,
+  Bucket,
   IOURecord,
   NoSpendDay,
   Transaction,
@@ -31,12 +33,19 @@ import {
 import { formatIDR } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
+import {
+  buildMailtoUrl,
+  computeWeeklyReport,
+  formatMonthlyReportEmail,
+  formatWeeklyReportEmail,
+} from "@/lib/reports";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
 import { cn, formatShortDate } from "@/lib/utils";
 
 interface InsightsViewProps {
   settings: AppSettings;
   summary: CycleSummary;
+  buckets: Bucket[];
   cycleTransactions: Transaction[];
   prevCycleTransactions: Transaction[];
   allTransactions: Transaction[];
@@ -51,6 +60,7 @@ interface InsightsViewProps {
 export function InsightsView({
   settings,
   summary,
+  buckets,
   cycleTransactions,
   prevCycleTransactions,
   allTransactions,
@@ -66,6 +76,8 @@ export function InsightsView({
   const lang = settings.language;
   const [wrappedOpen, setWrappedOpen] = useState(false);
   const [copiedReport, setCopiedReport] = useState(false);
+  const [reportPeriod, setReportPeriod] = useState<"weekly" | "monthly">("weekly");
+  const [copiedEmailText, setCopiedEmailText] = useState(false);
 
   const donut = useMemo(() => computeBucketDonutData(summary), [summary]);
   const trends = useMemo(
@@ -92,6 +104,16 @@ export function InsightsView({
     () => computeCycleCashflowComparison(cycleTransactions, prevCycleTransactions),
     [cycleTransactions, prevCycleTransactions]
   );
+  const weeklyReport = useMemo(
+    () =>
+      computeWeeklyReport({
+        allTransactions,
+        buckets,
+        summary,
+        ious,
+      }),
+    [allTransactions, buckets, summary, ious]
+  );
   const health = useMemo(
     () =>
       computeFinancialHealthReport(
@@ -114,6 +136,46 @@ export function InsightsView({
     await navigator.clipboard?.writeText(text);
     setCopiedReport(true);
     window.setTimeout(() => setCopiedReport(false), 2000);
+  };
+
+  const activeEmailPayload = useMemo(() => {
+    if (reportPeriod === "weekly") {
+      return formatWeeklyReportEmail(weeklyReport);
+    }
+    return formatMonthlyReportEmail({
+      summary,
+      health,
+      wrapped,
+      hiddenFees,
+      netLiquid,
+      cashflow,
+    });
+  }, [
+    reportPeriod,
+    weeklyReport,
+    summary,
+    health,
+    wrapped,
+    hiddenFees,
+    netLiquid,
+    cashflow,
+  ]);
+
+  const handleOpenEmailReport = () => {
+    void triggerHaptic("light");
+    const mailto = buildMailtoUrl({
+      to: settings.reportEmail,
+      subject: activeEmailPayload.subject,
+      body: activeEmailPayload.body,
+    });
+    window.location.href = mailto;
+  };
+
+  const handleCopyEmailReport = async () => {
+    await navigator.clipboard?.writeText(activeEmailPayload.body);
+    void triggerHaptic("success");
+    setCopiedEmailText(true);
+    window.setTimeout(() => setCopiedEmailText(false), 2000);
   };
 
   return (
@@ -387,6 +449,115 @@ export function InsightsView({
           </p>
         </Card>
       </div>
+
+      {/* Weekly & Monthly Email Reports */}
+      <Card className="space-y-3 p-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex size-8 items-center justify-center rounded-xl bg-info/12 text-info">
+              <Icon name="mail" size={17} />
+            </div>
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">
+                {t(lang, "reports.title")}
+              </h2>
+              <p className="text-[11px] text-muted">
+                {reportPeriod === "weekly"
+                  ? weeklyReport.rangeLabel
+                  : summary.cycle.label}
+              </p>
+            </div>
+          </div>
+
+          <SlidingSegmentedControl
+            value={reportPeriod}
+            onChange={setReportPeriod}
+            size="sm"
+            variant="primary"
+            className="w-[144px] rounded-full"
+            options={[
+              { id: "weekly", label: t(lang, "reports.weekly") },
+              { id: "monthly", label: t(lang, "reports.monthly") },
+            ]}
+          />
+        </div>
+
+        {reportPeriod === "weekly" ? (
+          <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+            <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+              <p className="text-[10px] text-muted">{t(lang, "reports.spent7d")}</p>
+              <p className="mt-0.5 font-bold text-foreground">
+                {formatIDR(weeklyReport.totalSpent, { compact, masked })}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+              <p className="text-[10px] text-muted">{t(lang, "reports.dailyAvg")}</p>
+              <p className="mt-0.5 font-bold text-foreground">
+                {formatIDR(weeklyReport.dailyAverage, { compact, masked })}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
+              <p className="text-[10px] text-muted">{t(lang, "reports.vsPrevWeek")}</p>
+              <p
+                className={cn(
+                  "mt-0.5 font-bold",
+                  weeklyReport.spentDeltaPct === null
+                    ? "text-muted"
+                    : weeklyReport.spentDeltaPct > 0
+                      ? "text-danger"
+                      : "text-primary"
+                )}
+              >
+                {weeklyReport.spentDeltaPct === null
+                  ? "—"
+                  : `${weeklyReport.spentDeltaPct > 0 ? "+" : ""}${weeklyReport.spentDeltaPct}%`}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 gap-2 text-xs tabular-nums">
+            <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+              <p className="text-[10px] text-muted">{t(lang, "cashflow.expenses")}</p>
+              <p className="mt-0.5 font-bold text-foreground">
+                {formatIDR(cashflow.currentExpense, { compact, masked })}
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-surface-high p-2.5">
+              <p className="text-[10px] text-muted">{t(lang, "insights.savings")}</p>
+              <p className="mt-0.5 font-bold text-primary">
+                {wrapped.savingsRatePct}%
+              </p>
+            </div>
+            <div className="rounded-2xl border border-border bg-surface-high p-2.5 text-right">
+              <p className="text-[10px] text-muted">Grade</p>
+              <p className="mt-0.5 font-bold text-foreground">
+                {health.grade} ({health.score})
+              </p>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="primary" size="sm" onClick={handleOpenEmailReport}>
+            <Icon name="send" size={15} />
+            <span>{t(lang, "reports.emailBtn")}</span>
+          </Button>
+          <Button variant="tonal" size="sm" onClick={handleCopyEmailReport}>
+            <Icon name={copiedEmailText ? "check" : "content_copy"} size={15} />
+            <span>
+              {copiedEmailText
+                ? t(lang, "insights.copied")
+                : t(lang, "reports.copyBtn")}
+            </span>
+          </Button>
+        </div>
+
+        <p className="text-[11px] text-muted">
+          {settings.reportEmail
+            ? `${t(lang, "reports.sendingTo")} ${settings.reportEmail}`
+            : t(lang, "reports.setEmailHint")}
+        </p>
+      </Card>
 
       {/* Net Liquid Balance */}
       <Card className="space-y-3 p-4">
