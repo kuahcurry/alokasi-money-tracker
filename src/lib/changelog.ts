@@ -13,6 +13,26 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.7.1",
+    date: "Dec 2026",
+    en: {
+      features: [],
+      fixes: [
+        "Restored the original blue Android app launcher icon.",
+        "Updated the Home page top-left logo to match the blue app icon.",
+        "Added 4-part version support (e.g. 0.1.7.1) to the in-app update checker.",
+      ],
+    },
+    id: {
+      features: [],
+      fixes: [
+        "Mengembalikan ikon aplikasi Android biru seperti sebelumnya.",
+        "Menyamakan logo di pojok kiri atas halaman Beranda dengan ikon aplikasi biru.",
+        "Mendukung pengecekan versi 4-bagian (misal 0.1.7.1) di fitur Cek Update.",
+      ],
+    },
+  },
+  {
     version: "0.1.7",
     date: "Dec 2026",
     en: {
@@ -25,7 +45,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       fixes: [
         "Aligned dropdown and date/time picker arrows cleanly away from input borders across the entire app.",
         "Moved the transaction Note & Date row to the top of Quick Log (with Quick Templates placed below) so labeling expenses is effortless.",
-        "Matched the Home header logo and Android launcher icon to the exact Alokasi app icon.",
+        "Matched the Home page header logo to the blue Alokasi app icon.",
       ],
     },
     id: {
@@ -38,7 +58,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       fixes: [
         "Merapikan posisi ikon panah dropdown dan kalender/jam di seluruh kolom input agar tidak mepet ke pinggir garis.",
         "Memindahkan kolom Catatan & Tanggal ke bagian atas Catat Cepat (dan Pintasan Cepat ke bawah) biar memberi judul transaksi makin gampang.",
-        "Menyamakan logo di beranda dan ikon aplikasi Android agar persis sama dengan logo resmi Alokasi.",
+        "Menyamakan logo di pojok kiri atas beranda agar persis sama dengan ikon aplikasi biru Alokasi.",
       ],
     },
   },

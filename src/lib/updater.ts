@@ -203,22 +203,20 @@ export interface ApkUpdateInfo {
 
 type FetchFn = typeof fetch;
 
-function parseSemverParts(raw: string): [number, number, number] {
+function parseSemverParts(raw: string): number[] {
   const clean = raw.trim().replace(/^v/i, "").split("-")[0];
-  const [maj = "0", min = "0", pat = "0"] = clean.split(".");
-  return [
-    Number.parseInt(maj, 10) || 0,
-    Number.parseInt(min, 10) || 0,
-    Number.parseInt(pat, 10) || 0,
-  ];
+  return clean.split(".").map((part) => Number.parseInt(part, 10) || 0);
 }
 
 export function compareSemver(current: string, latest: string): number {
   const a = parseSemverParts(current);
   const b = parseSemverParts(latest);
-  for (let i = 0; i < 3; i++) {
-    if (a[i] < b[i]) return -1;
-    if (a[i] > b[i]) return 1;
+  const len = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < len; i++) {
+    const av = a[i] ?? 0;
+    const bv = b[i] ?? 0;
+    if (av < bv) return -1;
+    if (av > bv) return 1;
   }
   return 0;
 }
