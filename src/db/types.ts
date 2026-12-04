@@ -4,6 +4,7 @@ export type CycleType = "monthly" | "biweekly" | "weekly";
 export type ThemeMode = "oled" | "light" | "system";
 export type RolloverRule = "carry_over" | "sweep_savings" | "reset";
 export type FixedCostKind = "bill" | "subscription";
+export type WalletCategory = "cash" | "bank" | "ewallet" | "paylater";
 export type FXCurrency = "IDR" | "USD" | "SGD" | "MYR" | "JPY" | "EUR" | "AUD";
 export type TransactionType =
   | "expense"
@@ -85,6 +86,8 @@ export interface Wallet {
   id: string;
   name: string;
   icon: string;
+  category?: WalletCategory;
+  accountNumber?: string;
   initialBalance: number;
   sortOrder: number;
 }

@@ -3,6 +3,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { HeaderSettingsButton } from "@/components/ui/HeaderSettingsButton";
 import { Icon } from "@/components/ui/Icon";
 import { NumericInput } from "@/components/ui/NumericInput";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
@@ -61,6 +62,7 @@ interface PlanViewProps {
   noSpendDays: NoSpendDay[];
   initialSubTab?: "goals" | "cooldown" | "ious" | "recurring";
   onOpenAffordability?: () => void;
+  onOpenSettings?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -85,6 +87,7 @@ export function PlanView({
   noSpendDays,
   initialSubTab = "goals",
   onOpenAffordability,
+  onOpenSettings,
   onNotify,
 }: PlanViewProps) {
   const masked = settings.privacyBlur;
@@ -316,7 +319,10 @@ export function PlanView({
             {t(lang, "plan.subtitle")}
           </p>
         </div>
-        <PageHelpButton page="plan" />
+        <div className="flex items-center gap-2">
+          <PageHelpButton page="plan" />
+          <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
+        </div>
       </header>
 
       {/* D3: Streaks & No-Spend Scorecard */}

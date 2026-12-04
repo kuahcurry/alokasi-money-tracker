@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 import { TransactionRow } from "@/components/TransactionRow";
 import { SwipeableTransactionRow } from "@/components/SwipeableTransactionRow";
+import { WalletGroupsGrid } from "@/components/WalletGroupsGrid";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { HeaderSettingsButton } from "@/components/ui/HeaderSettingsButton";
 import { Icon } from "@/components/ui/Icon";
-import { MagnifierCarousel } from "@/components/ui/MagnifierCarousel";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { deleteTransaction, saveTransaction } from "@/db/actions";
 import type {
@@ -34,6 +35,8 @@ interface ActivityViewProps {
   ious: IOURecord[];
   allTransactions: Transaction[];
   onEditTransaction: (tx: Transaction) => void;
+  onOpenSettings?: () => void;
+  onManageWallets?: () => void;
   onNotify?: (msg: string) => void;
   onCelebrate?: () => void;
 }
@@ -47,6 +50,8 @@ export function ActivityView({
   ious,
   allTransactions,
   onEditTransaction,
+  onOpenSettings,
+  onManageWallets,
   onNotify,
   onCelebrate,
 }: ActivityViewProps) {
@@ -224,7 +229,10 @@ export function ActivityView({
           </h1>
           <p className="text-xs text-muted">{t(lang, "activity.subtitle")}</p>
         </div>
-        <PageHelpButton page="activity" />
+        <div className="flex items-center gap-2">
+          <PageHelpButton page="activity" />
+          <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
+        </div>
       </header>
 
       {/* Net Liquid Balance Strip */}
@@ -247,67 +255,36 @@ export function ActivityView({
         </p>
       </Card>
 
-      {/* Left-Anchored Wallet Magnifier Carousel */}
-      <MagnifierCarousel
-        items={summary.walletStats}
-        getKey={({ wallet }) => wallet.id}
-        itemWidthClass="w-[164px]"
-        renderItem={({ wallet, balance }, { isFocused, focusMe }) => {
-          const isLow = lowThresh > 0 && balance < lowThresh;
-          return (
-            <button
-              type="button"
-              onClick={() => {
-                void triggerHaptic("light");
-                focusMe();
-                setWalletFilter((prev) => (prev === wallet.id ? "all" : wallet.id));
-              }}
-              className={cn(
-                "w-full rounded-2xl border p-3.5 text-left transition-colors duration-150 cursor-pointer",
-                walletFilter === wallet.id
-                  ? "border-primary bg-primary/12"
-                  : isLow
-                    ? "border-warning/50 bg-warning/8"
-                    : isFocused
-                      ? "border-foreground/20 bg-surface"
-                      : "border-border bg-surface-low"
-              )}
-            >
-              <div className="flex items-center justify-between gap-1 text-xs text-muted">
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <Icon
-                    name={wallet.icon}
-                    size={15}
-                    className={
-                      walletFilter === wallet.id
-                        ? "text-primary"
-                        : isLow
-                          ? "text-warning"
-                          : "text-muted"
-                    }
-                  />
-                  <span className="truncate font-medium text-foreground">
-                    {wallet.name}
-                  </span>
-                </div>
-                {isLow && (
-                  <span className="shrink-0 rounded-full bg-warning/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-warning">
-                    {t(lang, "alerts.low")}
-                  </span>
-                )}
-              </div>
-              <p
-                className={cn(
-                  "mt-1.5 truncate text-sm font-bold tabular-nums",
-                  isLow ? "text-warning" : "text-foreground"
-                )}
-              >
-                {formatIDR(balance, { compact, masked })}
-              </p>
-            </button>
-          );
-        }}
+      {/* 4 Payment Method Account Groups */}
+      <WalletGroupsGrid
+        walletStats={summary.walletStats}
+        lowBalanceThreshold={lowThresh}
+        compact={compact}
+        masked={masked}
+        language={lang}
+        activeWalletFilter={walletFilter}
+        onFilterWallet={(id) =>
+          setWalletFilter((prev) => (prev === id ? "all" : id))
+        }
+        onManageWallets={onManageWallets}
+        onNotify={onNotify}
       />
+
+      {walletFilter !== "all" && (
+        <div className="flex items-center justify-between rounded-2xl border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs">
+          <span className="truncate font-medium text-primary">
+            Filtering: {walletMap.get(walletFilter)?.name ?? "Account"}
+          </span>
+          <button
+            type="button"
+            onClick={() => setWalletFilter("all")}
+            className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary cursor-pointer"
+          >
+            <Icon name="close" size={14} />
+            <span>{t(lang, "activity.clearFilters")}</span>
+          </button>
+        </div>
+      )}
 
       {/* Search & Origin-Aware Category Mini Pop-Up Filters */}
       <div className="space-y-2.5">

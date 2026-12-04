@@ -695,7 +695,7 @@ if (fs.existsSync(buildGradlePath)) {
   let gradle = fs.readFileSync(buildGradlePath, "utf8");
 
   const versionCode = process.env.ANDROID_VERSION_CODE || "1";
-  const versionName = process.env.ANDROID_VERSION_NAME || "0.1.4";
+  const versionName = process.env.ANDROID_VERSION_NAME || "0.1.5";
 
   gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
   gradle = gradle.replace(

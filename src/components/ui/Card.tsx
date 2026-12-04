@@ -16,7 +16,7 @@ export function Card({ className, tone = "default", ...props }: CardProps) {
   return (
     <div
       className={cn(
-        "rounded-3xl border border-border",
+        "rounded-3xl border border-border surface-card",
         toneClass,
         className
       )}

@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import { TransactionRow } from "@/components/TransactionRow";
+import { WalletGroupsGrid } from "@/components/WalletGroupsGrid";
 import { AlokasiLogo } from "@/components/ui/AlokasiLogo";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Icon } from "@/components/ui/Icon";
-import { MagnifierCarousel } from "@/components/ui/MagnifierCarousel";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
 import { Sheet } from "@/components/ui/Sheet";
@@ -20,7 +20,10 @@ import type {
 } from "@/db/types";
 import type { CycleSummary } from "@/lib/allocator";
 import { getTransactionFees } from "@/lib/allocator";
-import { computeDisciplineStreaks } from "@/lib/analytics";
+import {
+  computeCycleCashflowComparison,
+  computeDisciplineStreaks,
+} from "@/lib/analytics";
 import { formatIDR } from "@/lib/currency";
 import { triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
@@ -47,6 +50,7 @@ interface DashboardViewProps {
   subBuckets: SubBucket[];
   wallets: Wallet[];
   cycleTransactions: Transaction[];
+  prevCycleTransactions: Transaction[];
   allTransactions: Transaction[];
   noSpendDays: NoSpendDay[];
   dueRecurringRules: RecurringRule[];
@@ -56,6 +60,7 @@ interface DashboardViewProps {
   onOpenCycleRecap?: () => void;
   onOpenCalculator?: () => void;
   onOpenAffordability?: () => void;
+  onManageWallets?: () => void;
   onOpenQuickAdd: (opts?: {
     tab?: "expense" | "income" | "transfer";
     bucketId?: string;
@@ -78,6 +83,7 @@ export function DashboardView({
   subBuckets,
   wallets,
   cycleTransactions,
+  prevCycleTransactions,
   allTransactions,
   noSpendDays,
   dueRecurringRules,
@@ -87,6 +93,7 @@ export function DashboardView({
   onOpenCycleRecap,
   onOpenCalculator,
   onOpenAffordability,
+  onManageWallets,
   onOpenQuickAdd,
   onNavigateTab,
   onNotify,
@@ -121,6 +128,11 @@ export function DashboardView({
         (s) => !s.bucket.isSavingsBucket && s.spentPct >= 85
       ),
     [summary.bucketStats]
+  );
+
+  const cashflow = useMemo(
+    () => computeCycleCashflowComparison(cycleTransactions, prevCycleTransactions),
+    [cycleTransactions, prevCycleTransactions]
   );
 
   const streaks = useMemo(
@@ -409,6 +421,71 @@ export function DashboardView({
         </div>
       </Card>
 
+      {/* Pengeluaran & Pemasukan vs Previous Cycle */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <Card className="space-y-1 p-3.5 tabular-nums">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+              {t(lang, "cashflow.expenses")}
+            </span>
+            <Icon name="arrow_upward" size={14} className="text-danger" />
+          </div>
+          <p className="truncate text-base font-bold text-foreground">
+            {formatIDR(cashflow.currentExpense, { compact, masked })}
+          </p>
+          <p
+            className={cn(
+              "text-[11px] font-medium",
+              cashflow.expenseDeltaPct === null
+                ? "text-muted"
+                : cashflow.expenseDeltaPct > 0
+                  ? "text-danger"
+                  : cashflow.expenseDeltaPct < 0
+                    ? "text-primary"
+                    : "text-muted"
+            )}
+          >
+            {cashflow.expenseDeltaPct === null
+              ? t(lang, "cashflow.noPrev")
+              : `${cashflow.expenseDeltaPct > 0 ? "+" : ""}${cashflow.expenseDeltaPct}% ${t(
+                  lang,
+                  "cashflow.vsPrev"
+                )}`}
+          </p>
+        </Card>
+
+        <Card className="space-y-1 p-3.5 tabular-nums">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+              {t(lang, "cashflow.income")}
+            </span>
+            <Icon name="arrow_downward" size={14} className="text-primary" />
+          </div>
+          <p className="truncate text-base font-bold text-primary">
+            {formatIDR(cashflow.currentIncome, { compact, masked })}
+          </p>
+          <p
+            className={cn(
+              "text-[11px] font-medium",
+              cashflow.incomeDeltaPct === null
+                ? "text-muted"
+                : cashflow.incomeDeltaPct > 0
+                  ? "text-primary"
+                  : cashflow.incomeDeltaPct < 0
+                    ? "text-warning"
+                    : "text-muted"
+            )}
+          >
+            {cashflow.incomeDeltaPct === null
+              ? t(lang, "cashflow.noPrev")
+              : `${cashflow.incomeDeltaPct > 0 ? "+" : ""}${cashflow.incomeDeltaPct}% ${t(
+                  lang,
+                  "cashflow.vsPrev"
+                )}`}
+          </p>
+        </Card>
+      </div>
+
       {/* Daily Pulse Strip: Today Spend · Pace Streak · 1-Tap No-Spend */}
       {cycleOffset === 0 && (
         <div className="grid grid-cols-3 gap-2">
@@ -536,66 +613,16 @@ export function DashboardView({
         </div>
       )}
 
-      {/* Left-Anchored Wallets Magnifier Carousel */}
-      {summary.walletStats.length > 1 && (
-        <MagnifierCarousel
-          items={summary.walletStats}
-          getKey={({ wallet }) => wallet.id}
-          itemWidthClass="w-[156px]"
-          renderItem={({ wallet, balance }, { isFocused, focusMe }) => {
-            const isLow = lowThresh > 0 && balance < lowThresh;
-            return (
-              <button
-                type="button"
-                onClick={() => {
-                  void triggerHaptic("light");
-                  if (isFocused) {
-                    onNavigateTab("activity");
-                  } else {
-                    focusMe();
-                  }
-                }}
-                className={cn(
-                  "w-full rounded-2xl border p-3 text-left transition-colors duration-150 cursor-pointer",
-                  isLow
-                    ? "border-warning/50 bg-warning/8"
-                    : isFocused
-                      ? "border-primary/40 bg-surface"
-                      : "border-border bg-surface-low"
-                )}
-              >
-                <div className="flex items-center justify-between gap-1 text-xs text-muted">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <Icon
-                      name={wallet.icon}
-                      size={15}
-                      className={
-                        isLow ? "text-warning" : isFocused ? "text-primary" : "text-muted"
-                      }
-                    />
-                    <span className="truncate font-medium text-foreground">
-                      {wallet.name}
-                    </span>
-                  </div>
-                  {isLow && (
-                    <span className="shrink-0 rounded-full bg-warning/20 px-1.5 py-0.5 text-[9px] font-bold uppercase text-warning">
-                      {t(lang, "alerts.low")}
-                    </span>
-                  )}
-                </div>
-                <p
-                  className={cn(
-                    "mt-1.5 truncate text-sm font-bold tabular-nums",
-                    isLow ? "text-warning" : "text-foreground"
-                  )}
-                >
-                  {formatIDR(balance, { compact, masked })}
-                </p>
-              </button>
-            );
-          }}
-        />
-      )}
+      {/* 4 Payment Method Account Groups */}
+      <WalletGroupsGrid
+        walletStats={summary.walletStats}
+        lowBalanceThreshold={lowThresh}
+        compact={compact}
+        masked={masked}
+        language={lang}
+        onManageWallets={onManageWallets}
+        onNotify={onNotify}
+      />
 
       {/* Low-Balance & Bucket Threshold Alerts */}
       {cycleOffset === 0 && (lowBalanceWallets.length > 0 || highUsageBuckets.length > 0) && (
@@ -682,10 +709,23 @@ export function DashboardView({
       {/* Bucket Cards */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between px-1">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
-            {t(lang, "home.buckets")}
-          </h2>
-          <span className="text-[11px] text-muted">{t(lang, "home.fillSpent")}</span>
+          <div className="flex items-center gap-2">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
+              {t(lang, "home.buckets")}
+            </h2>
+            <span className="text-[11px] text-muted">· {t(lang, "home.fillSpent")}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              void triggerHaptic("light");
+              onNavigateTab("buckets");
+            }}
+            className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/15 cursor-pointer"
+          >
+            <Icon name="pie_chart" size={12} />
+            <span>{t(lang, "home.manageBuckets")}</span>
+          </button>
         </div>
 
         <div className="space-y-2.5">

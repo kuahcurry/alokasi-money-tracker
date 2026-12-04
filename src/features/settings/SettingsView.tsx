@@ -33,6 +33,7 @@ import type {
   QuickTemplate,
   ThemeMode,
   Wallet,
+  WalletCategory,
 } from "@/db/types";
 import type { WalletStat } from "@/lib/allocator";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
@@ -74,6 +75,11 @@ import {
 import { WALLET_ICONS } from "@/lib/tokens";
 import { cn } from "@/lib/utils";
 import { APP_VERSION, DEFAULT_UPDATE_REPO } from "@/lib/version";
+import {
+  inferWalletCategory,
+  WALLET_CATEGORY_META,
+  WALLET_CATEGORY_ORDER,
+} from "@/lib/walletGroups";
 
 interface SettingsViewProps {
   settings: AppSettings;
@@ -83,6 +89,9 @@ interface SettingsViewProps {
   templates: QuickTemplate[];
   merchantRules: MerchantRule[];
   initialUpdateInfo?: ApkUpdateInfo | null;
+  initialOpenSheet?: "wallets" | null;
+  onConsumeInitialSheet?: () => void;
+  onOpenBuckets?: () => void;
   onBack?: () => void;
   onNotify: (msg: string) => void;
 }
@@ -112,6 +121,9 @@ export function SettingsView({
   templates,
   merchantRules,
   initialUpdateInfo,
+  initialOpenSheet,
+  onConsumeInitialSheet,
+  onOpenBuckets,
   onBack,
   onNotify,
 }: SettingsViewProps) {
@@ -142,6 +154,8 @@ export function SettingsView({
   const [walletName, setWalletName] = useState("");
   const [walletInitialRaw, setWalletInitialRaw] = useState("0");
   const [walletIcon, setWalletIcon] = useState(WALLET_ICONS[0]);
+  const [walletCategory, setWalletCategory] = useState<WalletCategory>("bank");
+  const [walletAccountNumber, setWalletAccountNumber] = useState("");
 
   const walletBalanceMap = new Map(
     (walletStats ?? []).map((ws) => [ws.wallet.id, ws.balance])
@@ -217,6 +231,13 @@ export function SettingsView({
       setUpdateInfo(initialUpdateInfo);
     }
   }, [initialUpdateInfo]);
+
+  useEffect(() => {
+    if (initialOpenSheet === "wallets") {
+      setWalletsSheetOpen(true);
+      onConsumeInitialSheet?.();
+    }
+  }, [initialOpenSheet, onConsumeInitialSheet]);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
@@ -689,6 +710,8 @@ export function SettingsView({
     setWalletName(wallet.name);
     setWalletInitialRaw(String(currentBal));
     setWalletIcon(wallet.icon);
+    setWalletCategory(inferWalletCategory(wallet));
+    setWalletAccountNumber(wallet.accountNumber ?? "");
   };
 
   const resetWalletDraft = () => {
@@ -696,11 +719,14 @@ export function SettingsView({
     setWalletName("");
     setWalletInitialRaw("0");
     setWalletIcon(WALLET_ICONS[0]);
+    setWalletCategory("bank");
+    setWalletAccountNumber("");
   };
 
   const handleSaveWallet = async () => {
     if (!walletName.trim()) return;
     const enteredAmount = parseIDRInput(walletInitialRaw);
+    const cleanAcct = walletAccountNumber.trim() || undefined;
 
     if (editingWalletId) {
       const existing = wallets.find((w) => w.id === editingWalletId);
@@ -712,17 +738,21 @@ export function SettingsView({
         id: existing.id,
         name: walletName.trim(),
         icon: walletIcon,
+        category: walletCategory,
+        accountNumber: cleanAcct,
         initialBalance: enteredAmount - txDelta,
         sortOrder: existing.sortOrder,
       });
       resetWalletDraft();
-      onNotify("Account balance updated");
+      onNotify("Account details updated");
       return;
     }
 
     await upsertWallet({
       name: walletName.trim(),
       icon: walletIcon,
+      category: walletCategory,
+      accountNumber: cleanAcct,
       initialBalance: enteredAmount,
       sortOrder: wallets.length,
     });
@@ -847,6 +877,27 @@ export function SettingsView({
           </div>
           <Icon name="chevron_right" size={18} className="text-muted" />
         </button>
+
+        {onOpenBuckets && (
+          <button
+            type="button"
+            onClick={onOpenBuckets}
+            className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <Icon name="pie_chart" size={20} className="text-primary" />
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  {t(settings.language, "settings.bucketsTitle")}
+                </p>
+                <p className="text-xs text-muted">
+                  {activeBuckets.length} {t(settings.language, "settings.bucketsDesc")}
+                </p>
+              </div>
+            </div>
+            <Icon name="chevron_right" size={18} className="text-muted" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -1667,6 +1718,8 @@ export function SettingsView({
           <div className="space-y-2">
             {wallets.map((w) => {
               const currentBal = walletBalanceMap.get(w.id) ?? w.initialBalance;
+              const cat = inferWalletCategory(w);
+              const meta = WALLET_CATEGORY_META[cat];
               return (
                 <div
                   key={w.id}
@@ -1676,13 +1729,25 @@ export function SettingsView({
                   )}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon name={w.icon} size={18} className="shrink-0 text-primary" />
+                    <Icon name={w.icon} size={18} className={cn("shrink-0", meta.accentText)} />
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-foreground">
-                        {w.name}
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {w.name}
+                        </p>
+                        <span
+                          className={cn(
+                            "shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase",
+                            meta.accentBg,
+                            meta.accentText
+                          )}
+                        >
+                          {settings.language === "id" ? meta.idLabel : meta.enLabel}
+                        </span>
+                      </div>
                       <p className="text-xs text-muted tabular-nums">
-                        Balance: {formatIDR(currentBal)}
+                        {formatIDR(currentBal)}
+                        {w.accountNumber ? ` · ${w.accountNumber}` : ""}
                       </p>
                     </div>
                   </div>
@@ -1742,9 +1807,51 @@ export function SettingsView({
               type="text"
               value={walletName}
               onChange={(e) => setWalletName(e.target.value)}
-              placeholder="e.g., GoPay, BCA, Cash"
+              placeholder="e.g., GoPay, BCA, Cash, SPayLater"
               className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-sm outline-none focus:border-primary"
             />
+            <div className="space-y-1">
+              <label className="text-[11px] text-muted">Payment Method Type</label>
+              <div className="grid grid-cols-4 gap-1.5">
+                {WALLET_CATEGORY_ORDER.map((cat) => {
+                  const meta = WALLET_CATEGORY_META[cat];
+                  const active = walletCategory === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => {
+                        setWalletCategory(cat);
+                        if (!editingWalletId) {
+                          setWalletIcon(meta.icon);
+                        }
+                      }}
+                      className={cn(
+                        "flex flex-col items-center gap-0.5 rounded-xl border py-2 text-[11px] font-semibold transition-colors cursor-pointer",
+                        active
+                          ? cn(meta.accentBorder, meta.accentBg, meta.accentText)
+                          : "border-border bg-surface-high text-muted hover:text-foreground"
+                      )}
+                    >
+                      <Icon name={meta.icon} size={15} />
+                      <span>{settings.language === "id" ? meta.idLabel : meta.enLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] text-muted">
+                Account / Rekening / Phone Number (optional, for fast copy)
+              </label>
+              <input
+                type="text"
+                value={walletAccountNumber}
+                onChange={(e) => setWalletAccountNumber(e.target.value)}
+                placeholder="e.g., 1234567890 or 0812..."
+                className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2 font-mono text-xs outline-none focus:border-primary"
+              />
+            </div>
             <div className="space-y-1">
               <label className="text-[11px] text-muted">
                 {editingWalletId ? "Current Balance (IDR)" : "Starting Balance (IDR)"}

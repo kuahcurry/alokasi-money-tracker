@@ -7,6 +7,7 @@ const DICTIONARY = {
     "nav.activity": "Activity",
     "nav.insights": "Insights",
     "nav.plan": "Plan",
+    "nav.settings": "Settings",
     "tab.expense": "Expense",
     "tab.income": "Income",
     "tab.transfer": "Transfer",
@@ -42,6 +43,26 @@ const DICTIONARY = {
     "home.noTransactions": "No transactions yet in this cycle.",
     "home.logExpense": "Log First Expense",
     "home.currentCycle": "Current",
+    "home.manageBuckets": "Manage Buckets",
+
+    // Cashflow Comparison
+    "cashflow.expenses": "Expenses",
+    "cashflow.income": "Income",
+    "cashflow.vsPrev": "vs last cycle",
+    "cashflow.noPrev": "No prev cycle data",
+
+    // Wallets & Account Groups
+    "wallets.cash": "Cash",
+    "wallets.bank": "Bank",
+    "wallets.ewallet": "E-Wallet",
+    "wallets.paylater": "PayLater",
+    "wallets.accountsCount": "accounts",
+    "wallets.copyNumber": "Copy",
+    "wallets.copied": "Copied",
+    "wallets.noNumber": "Add account number in Settings for 1-tap copy",
+    "wallets.manageAccounts": "Manage Accounts & Numbers",
+    "wallets.emptyCategory": "No accounts in this payment method yet. Add one in Settings.",
+    "wallets.filterByAccount": "Filter",
 
     // Alerts
     "alerts.low": "Low",
@@ -220,6 +241,8 @@ const DICTIONARY = {
     "settings.title": "Settings",
     "settings.subtitle": "Allowance target, accounts, sync & backups",
     "settings.allowanceTitle": "Allowance & Payday Cycle",
+    "settings.bucketsTitle": "Buckets & Allocation Split",
+    "settings.bucketsDesc": "active buckets · adjust percentages & bills",
     "settings.walletsTitle": "Wallets",
     "settings.templatesTitle": "Quick Templates",
     "settings.rulesTitle": "Merchant Auto-Rules",
@@ -266,6 +289,7 @@ const DICTIONARY = {
     "nav.activity": "Aktivitas",
     "nav.insights": "Analisa",
     "nav.plan": "Rencana",
+    "nav.settings": "Pengaturan",
     "tab.expense": "Keluar",
     "tab.income": "Masuk",
     "tab.transfer": "Pindah",
@@ -301,6 +325,26 @@ const DICTIONARY = {
     "home.noTransactions": "Belum ada transaksi di siklus ini.",
     "home.logExpense": "Catat Pengeluaran Pertama",
     "home.currentCycle": "Sekarang",
+    "home.manageBuckets": "Atur Pos",
+
+    // Cashflow Comparison
+    "cashflow.expenses": "Pengeluaran",
+    "cashflow.income": "Pemasukan",
+    "cashflow.vsPrev": "dr bulan lalu",
+    "cashflow.noPrev": "Belum ada data lalu",
+
+    // Wallets & Account Groups
+    "wallets.cash": "Tunai",
+    "wallets.bank": "Bank",
+    "wallets.ewallet": "E-Wallet",
+    "wallets.paylater": "PayLater",
+    "wallets.accountsCount": "akun",
+    "wallets.copyNumber": "Salin",
+    "wallets.copied": "Tersalin",
+    "wallets.noNumber": "Tambah nomor rekening di Pengaturan untuk salin cepat",
+    "wallets.manageAccounts": "Atur Akun & Nomor Rekening",
+    "wallets.emptyCategory": "Belum ada akun di metode pembayaran ini. Tambahkan di Pengaturan.",
+    "wallets.filterByAccount": "Filter",
 
     // Alerts
     "alerts.low": "Tipis",
@@ -479,6 +523,8 @@ const DICTIONARY = {
     "settings.title": "Pengaturan",
     "settings.subtitle": "Target anggaran, akun, sinkronisasi & cadangan",
     "settings.allowanceTitle": "Target & Siklus Gajian",
+    "settings.bucketsTitle": "Pos & Pembagian Dana",
+    "settings.bucketsDesc": "pos aktif · atur persentase & tagihan",
     "settings.walletsTitle": "Dompet & Rekening",
     "settings.templatesTitle": "Pintasan Cepat",
     "settings.rulesTitle": "Aturan Otomatis Merchant",

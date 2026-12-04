@@ -604,6 +604,8 @@ export interface FinancialHealthReport {
   score: number;
   grade: "A+" | "A" | "B" | "C" | "D";
   pillars: HealthPillars;
+  pacingHint: string;
+  habitHint: string;
   forecast: CycleForecast;
   weekdayProfile: WeekdayProfile;
   subLeaderboard: SubBucketLeader[];
@@ -623,12 +625,6 @@ export function computeFinancialHealthReport(
   const weekdayProfile = computeWeekdayProfile(cycleTransactions);
   const subLeaderboard = computeSubBucketLeaderboard(summary);
   const txMetrics = computeTransactionMetrics(cycleTransactions, wishlistItems);
-  const streaks = computeDisciplineStreaks(
-    allTransactions,
-    summary,
-    noSpendDays,
-    new Date()
-  );
 
   // 1. Savings pillar (0-30): target >= 20% remaining/projected savings rate
   const projectedRate =
@@ -640,9 +636,23 @@ export function computeFinancialHealthReport(
     Math.min(30, Math.round((projectedRate / 25) * 30))
   );
 
-  // 2. Pacing pillar (0-25): spentPct vs cycle progressPct
-  const paceOvershoot = Math.max(0, summary.overallSpentPct - summary.cycle.progressPct);
-  const pacingScore = Math.max(0, Math.min(25, Math.round(25 - paceOvershoot * 0.8)));
+  // 2. Pacing pillar (0-25): spentPct vs cycle progressPct with early-cycle grace buffer
+  const elapsedDays = Math.max(1, summary.cycle.daysElapsed);
+  const graceBuffer = elapsedDays <= 5 ? 12 : 6;
+  const rawPaceDelta = summary.overallSpentPct - summary.cycle.progressPct;
+  const paceOvershoot = Math.max(0, rawPaceDelta - graceBuffer);
+  const pacingScore =
+    summary.totalSpent === 0
+      ? 25
+      : Math.max(0, Math.min(25, Math.round(25 - paceOvershoot * 0.55)));
+  const pacingHint =
+    summary.totalSpent === 0 || rawPaceDelta <= 0
+      ? "Under cycle pace"
+      : rawPaceDelta <= graceBuffer
+        ? "On cycle pace"
+        : paceOvershoot <= 15
+          ? "Slightly fast"
+          : "Fast burn";
 
   // 3. Bucket adherence pillar (0-25): penalize buckets at warn90 / over
   const totalBuckets = Math.max(1, summary.bucketStats.length);
@@ -657,11 +667,45 @@ export function computeFinancialHealthReport(
     Math.min(25, Math.round(25 - (adherencePenalty / totalBuckets) * 2))
   );
 
-  // 4. Habit pillar (0-20): under-budget streak + no-spend days + skipped impulse buys
-  const streakPts = Math.min(10, streaks.underBudgetStreak);
-  const noSpendPts = Math.min(6, streaks.noSpendCountThisCycle * 2);
-  const impulsePts = txMetrics.impulseSaved > 0 ? 4 : 0;
-  const habitScore = Math.min(20, streakPts + noSpendPts + impulsePts);
+  // 4. Habit pillar (0-20): calm daily-cap days + natural/marked quiet days + mindful budget control
+  const dailyAllowanceCap =
+    summary.distributableAllowance / Math.max(1, summary.cycle.totalDays);
+  const dailySpend = new Map<string, number>();
+  for (const tx of allTransactions) {
+    if (tx.type !== "expense") continue;
+    dailySpend.set(tx.date, (dailySpend.get(tx.date) ?? 0) + getExpenseTotal(tx));
+  }
+  const noSpendSet = new Set(noSpendDays.map((d) => d.date));
+  const [sy, sm, sd] = summary.cycle.startDate.split("-").map(Number);
+  const startDay = sy && sm && sd ? new Date(sy, sm - 1, sd) : new Date();
+
+  let daysWithinCap = 0;
+  let quietDayCount = 0;
+  for (let i = 0; i < elapsedDays; i++) {
+    const dt = new Date(startDay.getFullYear(), startDay.getMonth(), startDay.getDate() + i);
+    const iso = getTodayISO(dt);
+    const spent = dailySpend.get(iso) ?? 0;
+    if (spent <= dailyAllowanceCap) {
+      daysWithinCap += 1;
+    }
+    if (spent === 0 || noSpendSet.has(iso)) {
+      quietDayCount += 1;
+    }
+  }
+
+  const dailyCapPts = Math.min(10, Math.round((daysWithinCap / elapsedDays) * 10));
+  const quietDaysPts = Math.min(6, quietDayCount * 2);
+  const overBucketCount = summary.bucketStats.filter((s) => s.status === "over").length;
+  const mindfulControlPts =
+    txMetrics.impulseSaved > 0 || (summary.totalSpent > 0 && overBucketCount === 0)
+      ? 4
+      : summary.totalSpent === 0
+        ? 3
+        : overBucketCount === 1
+          ? 2
+          : 0;
+  const habitScore = Math.min(20, dailyCapPts + quietDaysPts + mindfulControlPts);
+  const habitHint = `${daysWithinCap}/${elapsedDays}d calm · ${quietDayCount} quiet`;
 
   const score = Math.max(
     0,
@@ -727,7 +771,6 @@ export function computeFinancialHealthReport(
     }
   }
 
-  const elapsedDays = Math.max(1, summary.cycle.daysElapsed);
   const dailyLimits: DailyLimitInsight[] = summary.bucketStats
     .filter((s) => s.dailyLimit !== null)
     .map((s) => {
@@ -768,6 +811,8 @@ export function computeFinancialHealthReport(
       adherenceScore,
       habitScore,
     },
+    pacingHint,
+    habitHint,
     forecast,
     weekdayProfile,
     subLeaderboard,
@@ -893,5 +938,51 @@ export function computeNetLiquidSummary(
     owedToMeTotal,
     iOweTotal,
     netLiquid: walletsTotal + owedToMeTotal - iOweTotal,
+  };
+}
+
+export interface CycleCashflowComparison {
+  currentExpense: number;
+  prevExpense: number;
+  expenseDeltaPct: number | null;
+  currentIncome: number;
+  prevIncome: number;
+  incomeDeltaPct: number | null;
+}
+
+export function computeCycleCashflowComparison(
+  currentCycleTxs: Transaction[],
+  prevCycleTxs: Transaction[]
+): CycleCashflowComparison {
+  let currentExpense = 0;
+  let currentIncome = 0;
+  for (const tx of currentCycleTxs) {
+    if (tx.type === "expense") currentExpense += getExpenseTotal(tx);
+    else if (tx.type === "extra_income") currentIncome += Math.max(0, Math.round(tx.amount));
+  }
+
+  let prevExpense = 0;
+  let prevIncome = 0;
+  for (const tx of prevCycleTxs) {
+    if (tx.type === "expense") prevExpense += getExpenseTotal(tx);
+    else if (tx.type === "extra_income") prevIncome += Math.max(0, Math.round(tx.amount));
+  }
+
+  const expenseDeltaPct =
+    prevExpense > 0
+      ? Math.round(((currentExpense - prevExpense) / prevExpense) * 1000) / 10
+      : null;
+  const incomeDeltaPct =
+    prevIncome > 0
+      ? Math.round(((currentIncome - prevIncome) / prevIncome) * 1000) / 10
+      : null;
+
+  return {
+    currentExpense,
+    prevExpense,
+    expenseDeltaPct,
+    currentIncome,
+    prevIncome,
+    incomeDeltaPct,
   };
 }

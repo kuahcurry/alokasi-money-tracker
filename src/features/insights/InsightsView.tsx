@@ -4,6 +4,7 @@ import { SpendingHeatmap } from "@/components/charts/SpendingHeatmap";
 import { TrendBarChart } from "@/components/charts/TrendBarChart";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
+import { HeaderSettingsButton } from "@/components/ui/HeaderSettingsButton";
 import { Icon } from "@/components/ui/Icon";
 import { PageHelpButton } from "@/components/ui/PageHelpButton";
 import { ProgressBar } from "@/components/ui/ProgressBar";
@@ -18,6 +19,7 @@ import type {
 import type { CycleSummary } from "@/lib/allocator";
 import {
   computeBucketDonutData,
+  computeCycleCashflowComparison,
   computeFinancialHealthReport,
   computeHiddenFeesSummary,
   computeMonthlyTrends,
@@ -36,24 +38,28 @@ interface InsightsViewProps {
   settings: AppSettings;
   summary: CycleSummary;
   cycleTransactions: Transaction[];
+  prevCycleTransactions: Transaction[];
   allTransactions: Transaction[];
   noSpendDays: NoSpendDay[];
   wishlistItems: WishlistItem[];
   ious: IOURecord[];
   cycleOffset?: number;
   onChangeCycleOffset?: (next: number) => void;
+  onOpenSettings?: () => void;
 }
 
 export function InsightsView({
   settings,
   summary,
   cycleTransactions,
+  prevCycleTransactions,
   allTransactions,
   noSpendDays,
   wishlistItems,
   ious,
   cycleOffset = 0,
   onChangeCycleOffset,
+  onOpenSettings,
 }: InsightsViewProps) {
   const masked = settings.privacyBlur;
   const compact = settings.compactNumbers ?? true;
@@ -81,6 +87,10 @@ export function InsightsView({
   const netLiquid = useMemo(
     () => computeNetLiquidSummary(summary.walletStats, ious),
     [summary.walletStats, ious]
+  );
+  const cashflow = useMemo(
+    () => computeCycleCashflowComparison(cycleTransactions, prevCycleTransactions),
+    [cycleTransactions, prevCycleTransactions]
   );
   const health = useMemo(
     () =>
@@ -120,6 +130,7 @@ export function InsightsView({
 
         <div className="flex items-center gap-2">
           <PageHelpButton page="insights" />
+          <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
           <button
             type="button"
             onClick={() => setWrappedOpen(true)}
@@ -216,7 +227,7 @@ export function InsightsView({
             },
             {
               label: t(lang, "insights.pacing"),
-              sub: t(lang, "insights.pacingSub"),
+              sub: health.pacingHint,
               icon: "speed",
               val: health.pillars.pacingScore,
               max: 25,
@@ -230,7 +241,7 @@ export function InsightsView({
             },
             {
               label: t(lang, "insights.habits"),
-              sub: t(lang, "insights.habitsSub"),
+              sub: health.habitHint,
               icon: "local_fire_department",
               val: health.pillars.habitScore,
               max: 20,
@@ -311,6 +322,71 @@ export function InsightsView({
           </ul>
         </div>
       </Card>
+
+      {/* Expenses & Income vs Prev Cycle */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <Card className="space-y-1 p-3.5 tabular-nums">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+              {t(lang, "cashflow.expenses")}
+            </span>
+            <Icon name="arrow_upward" size={14} className="text-danger" />
+          </div>
+          <p className="truncate text-base font-bold text-foreground">
+            {formatIDR(cashflow.currentExpense, { compact, masked })}
+          </p>
+          <p
+            className={cn(
+              "text-[11px] font-medium",
+              cashflow.expenseDeltaPct === null
+                ? "text-muted"
+                : cashflow.expenseDeltaPct > 0
+                  ? "text-danger"
+                  : cashflow.expenseDeltaPct < 0
+                    ? "text-primary"
+                    : "text-muted"
+            )}
+          >
+            {cashflow.expenseDeltaPct === null
+              ? t(lang, "cashflow.noPrev")
+              : `${cashflow.expenseDeltaPct > 0 ? "+" : ""}${cashflow.expenseDeltaPct}% ${t(
+                  lang,
+                  "cashflow.vsPrev"
+                )}`}
+          </p>
+        </Card>
+
+        <Card className="space-y-1 p-3.5 tabular-nums">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+              {t(lang, "cashflow.income")}
+            </span>
+            <Icon name="arrow_downward" size={14} className="text-primary" />
+          </div>
+          <p className="truncate text-base font-bold text-primary">
+            {formatIDR(cashflow.currentIncome, { compact, masked })}
+          </p>
+          <p
+            className={cn(
+              "text-[11px] font-medium",
+              cashflow.incomeDeltaPct === null
+                ? "text-muted"
+                : cashflow.incomeDeltaPct > 0
+                  ? "text-primary"
+                  : cashflow.incomeDeltaPct < 0
+                    ? "text-warning"
+                    : "text-muted"
+            )}
+          >
+            {cashflow.incomeDeltaPct === null
+              ? t(lang, "cashflow.noPrev")
+              : `${cashflow.incomeDeltaPct > 0 ? "+" : ""}${cashflow.incomeDeltaPct}% ${t(
+                  lang,
+                  "cashflow.vsPrev"
+                )}`}
+          </p>
+        </Card>
+      </div>
 
       {/* Net Liquid Balance */}
       <Card className="space-y-3 p-4">

@@ -38,6 +38,7 @@ export interface AlokasiDataState {
   templates: QuickTemplate[];
   allTransactions: Transaction[];
   cycleTransactions: Transaction[];
+  prevCycleTransactions: Transaction[];
   cycles: CycleSnapshot[];
   recurringRules: RecurringRule[];
   dueRecurringRules: RecurringRule[];
@@ -131,6 +132,16 @@ export function useAlokasiData(cycleOffset = 0): AlokasiDataState {
     );
   }, [settings?.cycleType, settings?.paydayDay, cycleOffset]);
 
+  const prevCycleWindow = useMemo(() => {
+    if (!settings) return null;
+    return getShiftedCycleWindow(
+      new Date(),
+      settings.cycleType,
+      settings.paydayDay,
+      cycleOffset - 1
+    );
+  }, [settings?.cycleType, settings?.paydayDay, cycleOffset]);
+
   const cycleTransactions = useMemo(() => {
     if (!cycleWindow) return [];
     return allTransactions.filter(
@@ -139,6 +150,15 @@ export function useAlokasiData(cycleOffset = 0): AlokasiDataState {
         (tx.date >= cycleWindow.startDate && tx.date <= cycleWindow.endDate)
     );
   }, [allTransactions, cycleWindow]);
+
+  const prevCycleTransactions = useMemo(() => {
+    if (!prevCycleWindow) return [];
+    return allTransactions.filter(
+      (tx) =>
+        tx.cycleKey === prevCycleWindow.cycleKey ||
+        (tx.date >= prevCycleWindow.startDate && tx.date <= prevCycleWindow.endDate)
+    );
+  }, [allTransactions, prevCycleWindow]);
 
   const summary = useMemo(() => {
     if (!settings || !cycleWindow) return null;
@@ -181,6 +201,7 @@ export function useAlokasiData(cycleOffset = 0): AlokasiDataState {
     templates,
     allTransactions,
     cycleTransactions,
+    prevCycleTransactions,
     cycles,
     recurringRules,
     dueRecurringRules,

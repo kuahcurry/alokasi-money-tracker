@@ -37,15 +37,36 @@ import { cn } from "@/lib/utils";
 import { DEFAULT_UPDATE_REPO } from "@/lib/version";
 
 type NavTab = "home" | "buckets" | "activity" | "insights" | "plan" | "settings";
-type PrimaryNavTab = "home" | "buckets" | "activity" | "insights" | "plan";
+type PrimaryNavTab = "home" | "activity" | "insights" | "plan";
 
-const NAV_ITEMS: Array<{ id: PrimaryNavTab; label: string; icon: string }> = [
-  { id: "home", label: "Home", icon: "home" },
-  { id: "buckets", label: "Buckets", icon: "pie_chart" },
-  { id: "activity", label: "Activity", icon: "receipt_long" },
-  { id: "insights", label: "Insights", icon: "insights" },
-  { id: "plan", label: "Plan", icon: "flag" },
+const DOCK_LEFT_ITEMS: Array<{
+  id: PrimaryNavTab;
+  labelKey: "nav.home" | "nav.activity";
+  icon: string;
+  slotIndex: number;
+}> = [
+  { id: "home", labelKey: "nav.home", icon: "home", slotIndex: 0 },
+  { id: "activity", labelKey: "nav.activity", icon: "receipt_long", slotIndex: 1 },
 ];
+
+const DOCK_RIGHT_ITEMS: Array<{
+  id: PrimaryNavTab;
+  labelKey: "nav.insights" | "nav.plan";
+  icon: string;
+  slotIndex: number;
+}> = [
+  { id: "insights", labelKey: "nav.insights", icon: "insights", slotIndex: 3 },
+  { id: "plan", labelKey: "nav.plan", icon: "flag", slotIndex: 4 },
+];
+
+const DOCK_SLOT_INDEX: Record<NavTab, number> = {
+  home: 0,
+  activity: 1,
+  insights: 3,
+  plan: 4,
+  buckets: -1,
+  settings: -1,
+};
 
 export default function App() {
   const [cycleOffset, setCycleOffset] = useState(0);
@@ -61,6 +82,7 @@ export default function App() {
     templates,
     allTransactions,
     cycleTransactions,
+    prevCycleTransactions,
     recurringRules,
     dueRecurringRules,
     savingsGoals,
@@ -75,6 +97,9 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<NavTab>("home");
   const [previousTab, setPreviousTab] = useState<PrimaryNavTab>("home");
+  const [settingsInitialSheet, setSettingsInitialSheet] = useState<"wallets" | null>(
+    null
+  );
   const [planSubTab, setPlanSubTab] = useState<
     "goals" | "cooldown" | "ious" | "recurring"
   >("goals");
@@ -279,10 +304,24 @@ export default function App() {
 
   const navigateTab = (
     tab: NavTab,
-    opts?: { planSubTab?: "goals" | "cooldown" | "ious" | "recurring" }
+    opts?: {
+      planSubTab?: "goals" | "cooldown" | "ious" | "recurring";
+      openSettingsSheet?: "wallets";
+    }
   ) => {
-    if (tab === "settings" && activeTab !== "settings") {
+    if (
+      (tab === "settings" || tab === "buckets") &&
+      (activeTab === "home" ||
+        activeTab === "activity" ||
+        activeTab === "insights" ||
+        activeTab === "plan")
+    ) {
       setPreviousTab(activeTab);
+    }
+    if (opts?.openSettingsSheet) {
+      setSettingsInitialSheet(opts.openSettingsSheet);
+    } else if (tab !== "settings") {
+      setSettingsInitialSheet(null);
     }
     if (opts?.planSubTab) {
       setPlanSubTab(opts.planSubTab);
@@ -448,7 +487,7 @@ export default function App() {
       activeCycleWindow &&
       settings.lastActiveCycleKey !== activeCycleWindow.cycleKey
   );
-  const activePrimaryIndex = NAV_ITEMS.findIndex((item) => item.id === activeTab);
+  const activePrimaryIndex = DOCK_SLOT_INDEX[activeTab];
 
   return (
     <div className="relative mx-auto h-dvh w-full max-w-md overflow-hidden bg-canvas text-foreground">
@@ -496,6 +535,7 @@ export default function App() {
               subBuckets={subBuckets}
               wallets={wallets}
               cycleTransactions={cycleTransactions}
+              prevCycleTransactions={prevCycleTransactions}
               allTransactions={allTransactions}
               noSpendDays={noSpendDays}
               dueRecurringRules={visibleDueBills}
@@ -507,6 +547,9 @@ export default function App() {
               onOpenAffordability={() => setAffordOpen(true)}
               onOpenQuickAdd={openQuickAdd}
               onNavigateTab={navigateTab}
+              onManageWallets={() =>
+                navigateTab("settings", { openSettingsSheet: "wallets" })
+              }
               onNotify={setToast}
               onCelebrate={() => setCelebrationKey((k) => k + 1)}
             />
@@ -520,6 +563,13 @@ export default function App() {
               subBuckets={subBuckets}
               fixedCosts={fixedCosts}
               wallets={wallets}
+              onBack={() => {
+                if (historyStackRef.current.length > 1) {
+                  historyStackRef.current = historyStackRef.current.slice(0, -1);
+                }
+                setActiveTab(previousTab);
+              }}
+              onOpenSettings={() => navigateTab("settings")}
               onOpenCycleRecap={prevCycleSummary ? () => setRecapOpen(true) : undefined}
               onNotify={setToast}
             />
@@ -535,6 +585,10 @@ export default function App() {
               ious={ious}
               allTransactions={allTransactions}
               onEditTransaction={(tx) => openQuickAdd({ tx })}
+              onOpenSettings={() => navigateTab("settings")}
+              onManageWallets={() =>
+                navigateTab("settings", { openSettingsSheet: "wallets" })
+              }
               onNotify={setToast}
               onCelebrate={() => setCelebrationKey((k) => k + 1)}
             />
@@ -545,12 +599,14 @@ export default function App() {
               settings={settings}
               summary={summary}
               cycleTransactions={cycleTransactions}
+              prevCycleTransactions={prevCycleTransactions}
               allTransactions={allTransactions}
               noSpendDays={noSpendDays}
               wishlistItems={wishlistItems}
               ious={ious}
               cycleOffset={cycleOffset}
               onChangeCycleOffset={setCycleOffset}
+              onOpenSettings={() => navigateTab("settings")}
             />
           )}
 
@@ -570,6 +626,7 @@ export default function App() {
               noSpendDays={noSpendDays}
               initialSubTab={planSubTab}
               onOpenAffordability={() => setAffordOpen(true)}
+              onOpenSettings={() => navigateTab("settings")}
               onNotify={setToast}
             />
           )}
@@ -583,6 +640,9 @@ export default function App() {
               templates={templates}
               merchantRules={merchantRules}
               initialUpdateInfo={availableUpdate}
+              initialOpenSheet={settingsInitialSheet}
+              onConsumeInitialSheet={() => setSettingsInitialSheet(null)}
+              onOpenBuckets={() => navigateTab("buckets")}
               onBack={() => {
                 if (historyStackRef.current.length > 1) {
                   historyStackRef.current = historyStackRef.current.slice(0, -1);
@@ -600,36 +660,23 @@ export default function App() {
 
       {/* Toast Feedback */}
       {toast && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(6.25rem+env(safe-area-inset-bottom))] z-40 mx-auto flex justify-center px-4 animate-fade-in">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.9rem+env(safe-area-inset-bottom))] z-40 mx-auto flex justify-center px-4 animate-fade-in">
           <div className="glass-pill rounded-full px-4 py-2 text-xs font-medium text-foreground">
             {toast}
           </div>
         </div>
       )}
 
-      {/* Floating Action Button */}
-      <button
-        type="button"
-        aria-label="Quick add transaction"
-        onClick={() => {
-          void triggerHaptic("medium");
-          openQuickAdd({ tab: "expense" });
-        }}
-        className="fixed bottom-[calc(5.65rem+env(safe-area-inset-bottom))] right-4 z-30 flex size-14 items-center justify-center rounded-2xl bg-primary text-on-primary shadow-[0_8px_24px_rgba(16,185,129,0.35)] transition-transform duration-150 hover:opacity-95 active:scale-95 md:right-[calc(50%-13rem)] cursor-pointer"
-      >
-        <Icon name="add" size={26} />
-      </button>
-
-      {/* M3 Floating Glassmorphism Dock */}
+      {/* M3 Floating Glassmorphism Dock with Center + Quick Log */}
       <nav
         aria-label="Primary navigation"
         className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-[calc(28rem-1.5rem)] rounded-[28px] glass-dock px-1.5 py-1.5"
       >
-        <div className="relative grid grid-cols-5 px-2 py-1.5">
+        <div className="relative grid grid-cols-5 items-center px-2 py-1">
           {activePrimaryIndex >= 0 && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-y-1.5 left-2 right-2"
+              className="pointer-events-none absolute inset-y-1 left-2 right-2"
             >
               <div
                 className="flex h-full w-1/5 flex-col items-center justify-center gap-0.5 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none will-change-transform"
@@ -642,7 +689,51 @@ export default function App() {
               </div>
             </div>
           )}
-          {NAV_ITEMS.map((item) => {
+
+          {DOCK_LEFT_ITEMS.map((item) => {
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTab(item.id)}
+                className="relative z-10 flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl cursor-pointer"
+              >
+                <span
+                  className={cn(
+                    "relative flex h-7 w-12 items-center justify-center rounded-full transition-colors duration-150",
+                    active ? "text-primary" : "text-muted"
+                  )}
+                >
+                  <Icon name={item.icon} size={20} filled={active} />
+                </span>
+                <span
+                  className={cn(
+                    "text-[11px] font-medium",
+                    active ? "text-foreground" : "text-muted"
+                  )}
+                >
+                  {t(settings.language, item.labelKey)}
+                </span>
+              </button>
+            );
+          })}
+
+          <div className="relative z-10 flex items-center justify-center">
+            <button
+              type="button"
+              aria-label="Quick add transaction"
+              onClick={() => {
+                void triggerHaptic("medium");
+                openQuickAdd({ tab: "expense" });
+              }}
+              className="dock-fab-center flex size-12 items-center justify-center rounded-2xl bg-primary text-on-primary hover:opacity-95 active:scale-[0.94] cursor-pointer"
+            >
+              <Icon name="add" size={26} />
+            </button>
+          </div>
+
+          {DOCK_RIGHT_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
               <button
@@ -668,15 +759,7 @@ export default function App() {
                     active ? "text-foreground" : "text-muted"
                   )}
                 >
-                  {t(
-                    settings.language,
-                    `nav.${item.id}` as
-                      | "nav.home"
-                      | "nav.buckets"
-                      | "nav.activity"
-                      | "nav.insights"
-                      | "nav.plan"
-                  )}
+                  {t(settings.language, item.labelKey)}
                 </span>
               </button>
             );

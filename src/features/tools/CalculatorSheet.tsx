@@ -54,20 +54,20 @@ export function CalculatorSheet({
   const [tab, setTab] = useState<CalcTab>("quick");
 
   // Quick Calc state
-  const [expr, setExpr] = useState("45rb*2");
+  const [expr, setExpr] = useState("");
   const [calcNote, setCalcNote] = useState("");
 
   // Tax & Discount state
-  const [subtotalRaw, setSubtotalRaw] = useState("100000");
+  const [subtotalRaw, setSubtotalRaw] = useState("");
   const [discountPct, setDiscountPct] = useState(0);
   const [discountCapRaw, setDiscountCapRaw] = useState("");
   const [servicePct, setServicePct] = useState(5);
   const [taxPct, setTaxPct] = useState(10);
 
   // Reverse Planner state
-  const [dailyRaw, setDailyRaw] = useState("50000");
+  const [dailyRaw, setDailyRaw] = useState("");
   const [planDays, setPlanDays] = useState(summary.cycle.totalDays || 30);
-  const [goalTargetRaw, setGoalTargetRaw] = useState("3000000");
+  const [goalTargetRaw, setGoalTargetRaw] = useState("");
   const [goalMonths, setGoalMonths] = useState(6);
 
   const quickResult = useMemo(() => evaluateMoneyExpression(expr), [expr]);
@@ -222,9 +222,13 @@ export function CalculatorSheet({
               disabled={!quickResult.value || quickResult.value <= 0}
               onClick={() => {
                 if (!quickResult.value || quickResult.value <= 0) return;
+                const amount = quickResult.value;
+                const noteOut = calcNote.trim() || undefined;
                 void triggerHaptic("success");
+                setExpr("");
+                setCalcNote("");
                 onOpenChange(false);
-                onSendToQuickLog(quickResult.value, calcNote.trim() || undefined);
+                onSendToQuickLog(amount, noteOut);
               }}
             >
               <Icon name="arrow_forward" size={18} />
@@ -244,7 +248,7 @@ export function CalculatorSheet({
                 inputMode="numeric"
                 value={subtotalRaw}
                 onChange={(e) => setSubtotalRaw(e.target.value)}
-                placeholder="100000"
+                placeholder="e.g. 100000"
                 className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm font-semibold text-foreground tabular-nums outline-none focus:border-primary"
               />
             </div>
@@ -391,6 +395,7 @@ export function CalculatorSheet({
                     inputMode="numeric"
                     value={dailyRaw}
                     onChange={(e) => setDailyRaw(e.target.value)}
+                    placeholder="e.g. 50000"
                     className="w-full rounded-xl border border-border bg-surface px-3 py-1.5 text-sm font-semibold tabular-nums outline-none"
                   />
                 </div>
@@ -430,6 +435,7 @@ export function CalculatorSheet({
                     inputMode="numeric"
                     value={goalTargetRaw}
                     onChange={(e) => setGoalTargetRaw(e.target.value)}
+                    placeholder="e.g. 3000000"
                     className="w-full rounded-xl border border-border bg-surface px-3 py-1.5 text-sm font-semibold tabular-nums outline-none"
                   />
                 </div>

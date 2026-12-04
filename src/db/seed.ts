@@ -41,11 +41,19 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export const DEFAULT_WALLETS: Wallet[] = [
-  { id: "w_cash", name: "Cash", icon: "payments", initialBalance: 0, sortOrder: 0 },
+  {
+    id: "w_cash",
+    name: "Cash",
+    icon: "payments",
+    category: "cash",
+    initialBalance: 0,
+    sortOrder: 0,
+  },
   {
     id: "w_bank",
     name: "Bank Debit",
     icon: "account_balance",
+    category: "bank",
     initialBalance: 0,
     sortOrder: 1,
   },
@@ -53,6 +61,7 @@ export const DEFAULT_WALLETS: Wallet[] = [
     id: "w_ewallet",
     name: "E-Wallet",
     icon: "account_balance_wallet",
+    category: "ewallet",
     initialBalance: 0,
     sortOrder: 2,
   },

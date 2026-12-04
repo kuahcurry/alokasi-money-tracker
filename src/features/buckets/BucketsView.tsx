@@ -4,6 +4,7 @@ import * as Switch from "@radix-ui/react-switch";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { HeaderSettingsButton } from "@/components/ui/HeaderSettingsButton";
 import { Icon } from "@/components/ui/Icon";
 import {
   IconPicker,
@@ -59,6 +60,8 @@ interface BucketsViewProps {
   subBuckets: SubBucket[];
   fixedCosts: FixedCost[];
   wallets: Wallet[];
+  onBack?: () => void;
+  onOpenSettings?: () => void;
   onOpenCycleRecap?: () => void;
   onNotify: (msg: string) => void;
 }
@@ -101,6 +104,8 @@ export function BucketsView({
   subBuckets,
   fixedCosts,
   wallets,
+  onBack,
+  onOpenSettings,
   onOpenCycleRecap,
   onNotify,
 }: BucketsViewProps) {
@@ -398,19 +403,32 @@ export function BucketsView({
 
   return (
     <div className="space-y-5 pb-4">
-      <header className="flex items-center justify-between pt-1">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">
-            {t(lang, "buckets.title")}
-          </h1>
-          <p className="text-xs text-muted">
-            {t(lang, "buckets.partitionBy")}{" "}
-            {formatIDR(summary.distributableAllowance, { masked })}{" "}
-            {t(lang, "buckets.byPct")}
-          </p>
+      <header className="flex items-center justify-between gap-2 pt-1">
+        <div className="flex min-w-0 items-center gap-2.5">
+          {onBack && (
+            <button
+              type="button"
+              aria-label="Back"
+              onClick={onBack}
+              className="inline-flex size-10 shrink-0 items-center justify-center rounded-full border border-border bg-surface text-foreground hover:bg-surface-high cursor-pointer"
+            >
+              <Icon name="arrow_back" size={20} />
+            </button>
+          )}
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-bold tracking-tight text-foreground">
+              {t(lang, "buckets.title")}
+            </h1>
+            <p className="truncate text-xs text-muted">
+              {t(lang, "buckets.partitionBy")}{" "}
+              {formatIDR(summary.distributableAllowance, { compact, masked })}{" "}
+              {t(lang, "buckets.byPct")}
+            </p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <PageHelpButton page="buckets" />
+          <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
           <Button variant="tonal" size="sm" onClick={() => openBucketEditor("new")}>
             <Icon name="add" size={16} />
             <span>{t(lang, "buckets.newBucket")}</span>
