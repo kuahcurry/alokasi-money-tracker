@@ -1,14 +1,18 @@
 import { useState } from "react";
 import type { MonthlyTrendPoint } from "@/lib/analytics";
 import { formatIDR } from "@/lib/currency";
+import { triggerHaptic } from "@/lib/haptics";
+import type { AppLanguage } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface TrendBarChartProps {
   points: MonthlyTrendPoint[];
   masked: boolean;
+  language?: AppLanguage;
 }
 
-export function TrendBarChart({ points, masked }: TrendBarChartProps) {
+export function TrendBarChart({ points, masked, language }: TrendBarChartProps) {
+  const isId = language === "id";
   const [selectedKey, setSelectedKey] = useState<string>(
     points[points.length - 1]?.monthKey ?? ""
   );
@@ -21,9 +25,9 @@ export function TrendBarChart({ points, masked }: TrendBarChartProps) {
     ...points.map((p) => Math.max(p.spent, p.allowance))
   );
 
-  const chartHeight = 120;
+  const chartHeight = 132;
   const baselineRatio = selected ? Math.min(1, selected.allowance / maxVal) : 0;
-  const baselineY = chartHeight - baselineRatio * (chartHeight - 16);
+  const baselineY = chartHeight - baselineRatio * (chartHeight - 28);
 
   return (
     <div className="space-y-3">
@@ -32,7 +36,10 @@ export function TrendBarChart({ points, masked }: TrendBarChartProps) {
           <div>
             <p className="font-semibold text-foreground">{selected.label}</p>
             <p className="text-muted tabular-nums">
-              Spent {formatIDR(selected.spent, { compact: true, masked })}
+              {isId ? "Belanja" : "Spent"}{" "}
+              <strong className="text-foreground">
+                {formatIDR(selected.spent, { compact: false, masked })}
+              </strong>
             </p>
           </div>
           <div className="text-right tabular-nums">
@@ -42,24 +49,37 @@ export function TrendBarChart({ points, masked }: TrendBarChartProps) {
                 selected.netSaved >= 0 ? "text-primary" : "text-danger"
               )}
             >
-              {selected.netSaved >= 0 ? "Saved " : "Over "}
+              {selected.netSaved >= 0
+                ? isId
+                  ? "Sisa "
+                  : "Saved "
+                : isId
+                  ? "Lewat "
+                  : "Over "}
               {formatIDR(Math.abs(selected.netSaved), { compact: true, masked })}
             </p>
-            <p className="text-muted">Savings rate {selected.savingsRatePct}%</p>
+            <p className="text-muted">
+              {isId ? "Rasio tabungan" : "Savings rate"} {selected.savingsRatePct}%
+            </p>
           </div>
         </div>
       )}
 
-      <div className="relative pt-2">
+      <div className="relative pt-3">
         <div
           className="pointer-events-none absolute inset-x-0 border-t border-dashed border-muted/40"
-          style={{ top: `${baselineY + 8}px` }}
+          style={{ top: `${baselineY + 12}px` }}
         />
 
-        <div className="grid grid-cols-6 items-end gap-2" style={{ height: `${chartHeight}px` }}>
+        <div
+          className="grid grid-cols-6 items-end gap-2"
+          style={{ height: `${chartHeight}px` }}
+        >
           {points.map((pt) => {
             const barHeight =
-              pt.spent > 0 ? Math.max(6, Math.round((pt.spent / maxVal) * (chartHeight - 24))) : 4;
+              pt.spent > 0
+                ? Math.max(6, Math.round((pt.spent / maxVal) * (chartHeight - 38)))
+                : 4;
             const active = pt.monthKey === selected?.monthKey;
             const overCap = pt.spent > pt.allowance && pt.allowance > 0;
 
@@ -67,21 +87,31 @@ export function TrendBarChart({ points, masked }: TrendBarChartProps) {
               <button
                 key={pt.monthKey}
                 type="button"
-                onClick={() => setSelectedKey(pt.monthKey)}
+                onClick={() => {
+                  void triggerHaptic("light");
+                  setSelectedKey(pt.monthKey);
+                }}
                 className="flex h-full flex-col items-center justify-end gap-1.5 cursor-pointer"
               >
+                {active && (
+                  <span className="animate-pop-origin whitespace-nowrap rounded-full bg-foreground px-1.5 py-0.5 text-[9px] font-bold text-canvas tabular-nums shadow-xs">
+                    {formatIDR(pt.spent, { compact: true, masked })}
+                  </span>
+                )}
                 <div
                   style={{ height: `${barHeight}px` }}
                   className={cn(
-                    "w-full max-w-[28px] rounded-t-lg transition-opacity duration-150",
+                    "w-full max-w-[28px] rounded-t-lg transition-all duration-150",
                     overCap ? "bg-warning" : "bg-primary",
-                    active ? "opacity-100" : "opacity-45 hover:opacity-75"
+                    active
+                      ? "opacity-100 ring-2 ring-foreground/20"
+                      : "opacity-45 hover:opacity-75"
                   )}
                 />
                 <span
                   className={cn(
                     "text-[11px] font-medium",
-                    active ? "text-foreground" : "text-muted"
+                    active ? "text-foreground font-semibold" : "text-muted"
                   )}
                 >
                   {pt.label}

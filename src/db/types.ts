@@ -38,6 +38,7 @@ export interface AppSettings {
   compactNumbers?: boolean;
   swipeActionsEnabled?: boolean;
   lowBalanceThreshold?: number;
+  lowBalanceIncludeEwallet?: boolean;
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   supabaseEmail?: string;
@@ -168,6 +169,7 @@ export interface RecurringRule {
   subBucketId?: string;
   walletId: string;
   icon: string;
+  logoUrl?: string;
   active: boolean;
   lastLoggedCycleKey?: string;
   lastLoggedDate?: string;
@@ -192,6 +194,7 @@ export interface WishlistItem {
   amount: number;
   bucketId: string;
   note: string;
+  links?: string[];
   cooldownHours: number;
   createdAt: number;
   unlockAt: number;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Capacitor } from "@capacitor/core";
 import * as Switch from "@radix-ui/react-switch";
 import * as Tabs from "@radix-ui/react-tabs";
+import { FxTrendChart } from "@/components/charts/FxTrendChart";
 import { AlokasiLogo } from "@/components/ui/AlokasiLogo";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -1369,6 +1370,27 @@ export function SettingsView({
               );
             })}
           </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <div>
+              <p className="text-xs font-medium text-foreground">
+                {t(settings.language, "settings.lowBalanceIncludeEwallet")}
+              </p>
+              <p className="text-[11px] text-muted">
+                {t(settings.language, "settings.lowBalanceIncludeEwalletDesc")}
+              </p>
+            </div>
+            <Switch.Root
+              checked={settings.lowBalanceIncludeEwallet ?? false}
+              onCheckedChange={(checked) => {
+                void updateSettings({ lowBalanceIncludeEwallet: checked });
+                void triggerHaptic("light");
+              }}
+              className="relative h-6 w-11 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            >
+              <Switch.Thumb className="block size-4 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-5.5 data-[state=checked]:bg-on-primary" />
+            </Switch.Root>
+          </div>
         </div>
       </Card>
 
@@ -2288,6 +2310,11 @@ export function SettingsView({
         }
       >
         <div className="space-y-3">
+          <FxTrendChart
+            currentRates={{ ...DEFAULT_FX_RATES, ...(settings.fxRates ?? {}) }}
+            language={settings.language}
+          />
+
           <Button
             variant="tonal"
             size="sm"

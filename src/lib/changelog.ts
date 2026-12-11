@@ -13,6 +13,38 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.1.9",
+    date: "Dec 2026",
+    en: {
+      features: [
+        "Apple Wallet-style stacked card deck for Bank & E-Wallet accounts with brand themes, mini card previews on Home, and 1-tap expand to copy account numbers.",
+        "Interactive FX Rates Trend Line Chart (7D / 30D / 90D) powered by live ECB historical data in Travel FX Rates.",
+        "Attach up to 5 store/e-commerce links (Shopee, Tokopedia, etc.) on Park Impulse Purchase items for 1-tap product access.",
+        "Online brand logo auto-search for Subscriptions & Recurring Bills (Netflix, Spotify, YouTube, ChatGPT, and more).",
+        "Tap-to-inspect interactive tooltips on the 6-Month Spend Trend chart in Insights.",
+      ],
+      fixes: [
+        "Fixed shared receipts occasionally not saving after OCR when background sync refreshed while Quick Log was open.",
+        "Redesigned Alerts & Warnings into a compact expandable bar and excluded E-Wallets from low-balance warnings by default.",
+        "Streamlined the Home screen top summary so Wallets and Buckets appear with less scrolling.",
+      ],
+    },
+    id: {
+      features: [
+        "Tampilan tumpukan kartu (stacked card deck) bergaya Apple Wallet untuk akun Bank & E-Wallet lengkap dengan warna brand, preview kartu mini di Beranda, dan ketuk 1x untuk salin nomor rekening.",
+        "Grafik tren kurs mata uang (7H / 30H / 90H) interaktif dengan data historis ECB di menu Kurs Mata Uang.",
+        "Tambahkan hingga 5 link e-commerce (Shopee, Tokopedia, dll.) di fitur Tahan Belanja Impulsif supaya tinggal klik langsung ke produk.",
+        "Pencarian otomatis logo brand online untuk Langganan & Tagihan Rutin (Netflix, Spotify, YouTube, ChatGPT, dll.).",
+        "Tooltip interaktif saat mengetuk batang di grafik Tren Belanja 6 Bulan pada halaman Analisa.",
+      ],
+      fixes: [
+        "Memperbaiki bug struk yang dibagikan (Share) kadang tidak tersimpan setelah OCR saat sinkronisasi berjalan di latar belakang.",
+        "Merapikan Peringatan & Notifikasi jadi 1 baris ringkas yang bisa dibuka-tutup, serta mengecualikan E-Wallet dari peringatan saldo tipis secara default.",
+        "Membuat ringkasan atas Beranda lebih padat dan lega sehingga Akun dan Pos terlihat dengan scroll lebih sedikit.",
+      ],
+    },
+  },
+  {
     version: "0.1.8",
     date: "Dec 2026",
     en: {

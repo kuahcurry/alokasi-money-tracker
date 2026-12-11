@@ -37,6 +37,7 @@ import { triggerHaptic } from "@/lib/haptics";
 import { t } from "@/lib/i18n";
 import { BUCKET_COLOR_TOKENS } from "@/lib/tokens";
 import { cn, getTodayISO } from "@/lib/utils";
+import { inferWalletCategory } from "@/lib/walletGroups";
 
 function getTimeGreeting(lang?: "en" | "id"): string {
   const hr = new Date().getHours();
@@ -109,9 +110,11 @@ export function DashboardView({
 }: DashboardViewProps) {
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
   const [coveringDeficit, setCoveringDeficit] = useState(false);
+  const [alertsExpanded, setAlertsExpanded] = useState(false);
   const masked = settings.privacyBlur;
   const compact = settings.compactNumbers ?? true;
   const lowThresh = settings.lowBalanceThreshold ?? 50_000;
+  const includeEwalletAlerts = settings.lowBalanceIncludeEwallet ?? false;
   const lang = settings.language;
   const todayISO = getTodayISO();
 
@@ -126,9 +129,14 @@ export function DashboardView({
   const lowBalanceWallets = useMemo(
     () =>
       lowThresh > 0
-        ? summary.walletStats.filter((w) => w.balance < lowThresh)
+        ? summary.walletStats.filter((w) => {
+            if (w.balance >= lowThresh) return false;
+            const cat = inferWalletCategory(w.wallet);
+            if (cat === "ewallet" && !includeEwalletAlerts) return false;
+            return true;
+          })
         : [],
-    [summary.walletStats, lowThresh]
+    [summary.walletStats, lowThresh, includeEwalletAlerts]
   );
 
   const highUsageBuckets = useMemo(
@@ -485,151 +493,152 @@ export function DashboardView({
         </div>
       </Card>
 
-      {/* Pengeluaran & Pemasukan vs Previous Cycle */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <Card className="space-y-1 p-3.5 tabular-nums">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-              {t(lang, "cashflow.expenses")}
-            </span>
-            <Icon name="arrow_upward" size={14} className="text-danger" />
+      {/* Unified Cashflow & Daily Pulse Summary */}
+      <Card className="overflow-hidden p-0">
+        <div className="grid grid-cols-2 divide-x divide-border/60">
+          <div className="space-y-0.5 px-3.5 py-3 tabular-nums">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                {t(lang, "cashflow.expenses")}
+              </span>
+              <Icon name="arrow_upward" size={13} className="text-danger" />
+            </div>
+            <p className="truncate text-sm font-bold text-foreground">
+              {formatIDR(cashflow.currentExpense, { compact, masked })}
+            </p>
+            <p
+              className={cn(
+                "truncate text-[10px] font-medium",
+                cashflow.expenseDeltaPct === null
+                  ? "text-muted"
+                  : cashflow.expenseDeltaPct > 0
+                    ? "text-danger"
+                    : cashflow.expenseDeltaPct < 0
+                      ? "text-primary"
+                      : "text-muted"
+              )}
+            >
+              {cashflow.expenseDeltaPct === null
+                ? t(lang, "cashflow.noPrev")
+                : `${cashflow.expenseDeltaPct > 0 ? "+" : ""}${cashflow.expenseDeltaPct}% ${t(
+                    lang,
+                    "cashflow.vsPrev"
+                  )}`}
+            </p>
           </div>
-          <p className="truncate text-base font-bold text-foreground">
-            {formatIDR(cashflow.currentExpense, { compact, masked })}
-          </p>
-          <p
-            className={cn(
-              "text-[11px] font-medium",
-              cashflow.expenseDeltaPct === null
-                ? "text-muted"
-                : cashflow.expenseDeltaPct > 0
-                  ? "text-danger"
-                  : cashflow.expenseDeltaPct < 0
+
+          <div className="space-y-0.5 px-3.5 py-3 tabular-nums">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                {t(lang, "cashflow.income")}
+              </span>
+              <Icon name="arrow_downward" size={13} className="text-primary" />
+            </div>
+            <p className="truncate text-sm font-bold text-primary">
+              {formatIDR(cashflow.currentIncome, { compact, masked })}
+            </p>
+            <p
+              className={cn(
+                "truncate text-[10px] font-medium",
+                cashflow.incomeDeltaPct === null
+                  ? "text-muted"
+                  : cashflow.incomeDeltaPct > 0
                     ? "text-primary"
-                    : "text-muted"
-            )}
-          >
-            {cashflow.expenseDeltaPct === null
-              ? t(lang, "cashflow.noPrev")
-              : `${cashflow.expenseDeltaPct > 0 ? "+" : ""}${cashflow.expenseDeltaPct}% ${t(
-                  lang,
-                  "cashflow.vsPrev"
-                )}`}
-          </p>
-        </Card>
-
-        <Card className="space-y-1 p-3.5 tabular-nums">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-              {t(lang, "cashflow.income")}
-            </span>
-            <Icon name="arrow_downward" size={14} className="text-primary" />
+                    : cashflow.incomeDeltaPct < 0
+                      ? "text-warning"
+                      : "text-muted"
+              )}
+            >
+              {cashflow.incomeDeltaPct === null
+                ? t(lang, "cashflow.noPrev")
+                : `${cashflow.incomeDeltaPct > 0 ? "+" : ""}${cashflow.incomeDeltaPct}% ${t(
+                    lang,
+                    "cashflow.vsPrev"
+                  )}`}
+            </p>
           </div>
-          <p className="truncate text-base font-bold text-primary">
-            {formatIDR(cashflow.currentIncome, { compact, masked })}
-          </p>
-          <p
-            className={cn(
-              "text-[11px] font-medium",
-              cashflow.incomeDeltaPct === null
-                ? "text-muted"
-                : cashflow.incomeDeltaPct > 0
-                  ? "text-primary"
-                  : cashflow.incomeDeltaPct < 0
-                    ? "text-warning"
-                    : "text-muted"
-            )}
-          >
-            {cashflow.incomeDeltaPct === null
-              ? t(lang, "cashflow.noPrev")
-              : `${cashflow.incomeDeltaPct > 0 ? "+" : ""}${cashflow.incomeDeltaPct}% ${t(
-                  lang,
-                  "cashflow.vsPrev"
-                )}`}
-          </p>
-        </Card>
-      </div>
-
-      {/* Daily Pulse Strip: Today Spend · Pace Streak · 1-Tap No-Spend */}
-      {cycleOffset === 0 && (
-        <div className="grid grid-cols-3 gap-2">
-        <button
-          type="button"
-          onClick={() => {
-            void triggerHaptic("light");
-            onNavigateTab("activity");
-          }}
-          className="flex flex-col items-start justify-between rounded-2xl border border-border bg-surface p-3 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
-        >
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-            {t(lang, "home.today")}
-          </span>
-          <span className="mt-1 truncate text-xs font-bold text-foreground tabular-nums">
-            {formatIDR(todaySpent, { compact: true, masked })}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            void triggerHaptic("light");
-            onNavigateTab("plan");
-          }}
-          className="flex flex-col items-start justify-between rounded-2xl border border-border bg-surface p-3 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
-        >
-          <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
-            <Icon
-              name="local_fire_department"
-              size={12}
-              className={
-                streaks.underBudgetStreak > 0 ? "text-warning" : "text-muted"
-              }
-            />
-            <span>{t(lang, "home.streak")}</span>
-          </span>
-          <span className="mt-1 text-xs font-bold text-foreground tabular-nums">
-            {streaks.underBudgetStreak}
-            {t(lang, "home.daysPace")}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={async () => {
-            const marked = await toggleNoSpendDay(todayISO);
-            if (marked) {
-              void triggerHaptic("success");
-              onCelebrate?.();
-              onNotify("Nice! Marked today as a No-Spend Day");
-            } else {
-              void triggerHaptic("light");
-              onNotify("Removed today's No-Spend mark");
-            }
-          }}
-          className={cn(
-            "flex flex-col items-start justify-between rounded-2xl border p-3 text-left transition-[transform,background-color,border-color] duration-150 active:scale-[0.97] cursor-pointer",
-            streaks.isTodayNoSpend
-              ? "border-primary/40 bg-primary/15 text-primary"
-              : "border-border bg-surface text-foreground hover:bg-surface-high"
-          )}
-        >
-          <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
-            <Icon
-              name={streaks.isTodayNoSpend ? "check_circle" : "spa"}
-              size={12}
-              filled={streaks.isTodayNoSpend}
-              className={streaks.isTodayNoSpend ? "text-primary" : "text-muted"}
-            />
-            <span className={streaks.isTodayNoSpend ? "text-primary" : ""}>
-              {t(lang, "home.noSpend")}
-            </span>
-          </span>
-          <span className="mt-1 text-xs font-bold">
-            {streaks.isTodayNoSpend ? t(lang, "home.active") : t(lang, "home.markDay")}
-          </span>
-        </button>
         </div>
-      )}
+
+        {cycleOffset === 0 && (
+          <div className="grid grid-cols-3 divide-x divide-border/60 border-t border-border/60 bg-surface-low/60">
+            <button
+              type="button"
+              onClick={() => {
+                void triggerHaptic("light");
+                onNavigateTab("activity");
+              }}
+              className="flex flex-col items-start justify-between px-3 py-2.5 text-left transition-colors hover:bg-surface-high/60 cursor-pointer"
+            >
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
+                {t(lang, "home.today")}
+              </span>
+              <span className="mt-0.5 truncate text-xs font-bold text-foreground tabular-nums">
+                {formatIDR(todaySpent, { compact: true, masked })}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                void triggerHaptic("light");
+                onNavigateTab("plan");
+              }}
+              className="flex flex-col items-start justify-between px-3 py-2.5 text-left transition-colors hover:bg-surface-high/60 cursor-pointer"
+            >
+              <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                <Icon
+                  name="local_fire_department"
+                  size={12}
+                  className={
+                    streaks.underBudgetStreak > 0 ? "text-warning" : "text-muted"
+                  }
+                />
+                <span>{t(lang, "home.streak")}</span>
+              </span>
+              <span className="mt-0.5 text-xs font-bold text-foreground tabular-nums">
+                {streaks.underBudgetStreak}
+                {t(lang, "home.daysPace")}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const marked = await toggleNoSpendDay(todayISO);
+                if (marked) {
+                  void triggerHaptic("success");
+                  onCelebrate?.();
+                  onNotify("Nice! Marked today as a No-Spend Day");
+                } else {
+                  void triggerHaptic("light");
+                  onNotify("Removed today's No-Spend mark");
+                }
+              }}
+              className={cn(
+                "flex flex-col items-start justify-between px-3 py-2.5 text-left transition-colors cursor-pointer",
+                streaks.isTodayNoSpend
+                  ? "bg-primary/12 text-primary"
+                  : "text-foreground hover:bg-surface-high/60"
+              )}
+            >
+              <span className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted">
+                <Icon
+                  name={streaks.isTodayNoSpend ? "check_circle" : "spa"}
+                  size={12}
+                  filled={streaks.isTodayNoSpend}
+                  className={streaks.isTodayNoSpend ? "text-primary" : "text-muted"}
+                />
+                <span className={streaks.isTodayNoSpend ? "text-primary" : ""}>
+                  {t(lang, "home.noSpend")}
+                </span>
+              </span>
+              <span className="mt-0.5 text-xs font-bold">
+                {streaks.isTodayNoSpend ? t(lang, "home.active") : t(lang, "home.markDay")}
+              </span>
+            </button>
+          </div>
+        )}
+      </Card>
 
       {/* Quick Tools: Money Calculator & Can I Afford It? */}
       {(onOpenCalculator || onOpenAffordability) && (
@@ -681,6 +690,7 @@ export function DashboardView({
       <WalletGroupsGrid
         walletStats={summary.walletStats}
         lowBalanceThreshold={lowThresh}
+        includeEwalletInLowAlerts={includeEwalletAlerts}
         compact={compact}
         masked={masked}
         language={lang}
@@ -688,42 +698,90 @@ export function DashboardView({
         onNotify={onNotify}
       />
 
-      {/* Low-Balance & Bucket Threshold Alerts */}
-      {cycleOffset === 0 && (lowBalanceWallets.length > 0 || highUsageBuckets.length > 0) && (
-        <Card className="space-y-2 border-warning/35 bg-warning/8 p-3.5 text-xs">
-          <div className="flex items-center gap-1.5 font-semibold text-warning">
-            <Icon name="notifications_active" size={15} />
-            <span>{t(lang, "alerts.title")}</span>
-          </div>
-          <div className="space-y-1 text-foreground">
-            {lowBalanceWallets.map(({ wallet, balance }) => (
-              <p key={wallet.id} className="flex items-center justify-between tabular-nums">
-                <span className="truncate">
-                  {wallet.name} {t(lang, "alerts.below")} {formatIDR(lowThresh, { compact: true, masked })}
+      {/* Compact Collapsible Alerts & Warnings Bar */}
+      {cycleOffset === 0 && (lowBalanceWallets.length > 0 || highUsageBuckets.length > 0) && (() => {
+        const totalAlerts = lowBalanceWallets.length + highUsageBuckets.length;
+        const topSummary =
+          highUsageBuckets.length > 0
+            ? `${highUsageBuckets[0].bucket.name} (${Math.round(highUsageBuckets[0].spentPct)}%)`
+            : `${lowBalanceWallets[0].wallet.name} (${formatIDR(lowBalanceWallets[0].balance, {
+                compact: true,
+                masked,
+              })})`;
+
+        return (
+          <Card className="overflow-hidden border-warning/35 bg-warning/8 p-0 text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                void triggerHaptic("light");
+                setAlertsExpanded((v) => !v);
+              }}
+              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left cursor-pointer"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <Icon
+                  name="notifications_active"
+                  size={15}
+                  className="shrink-0 text-warning"
+                />
+                <span className="truncate font-semibold text-foreground">
+                  {topSummary}
                 </span>
-                <span className="shrink-0 font-semibold text-warning">
-                  {formatIDR(balance, { compact, masked })}
-                </span>
-              </p>
-            ))}
-            {highUsageBuckets.map((stat) => (
-              <p key={stat.bucket.id} className="flex items-center justify-between tabular-nums">
-                <span className="truncate">
-                  {stat.bucket.name} {t(lang, "alerts.bucketNearCap")}
-                </span>
-                <span
-                  className={cn(
-                    "shrink-0 font-semibold",
-                    stat.spentPct >= 100 ? "text-danger" : "text-warning"
-                  )}
-                >
-                  {Math.round(stat.spentPct)}%
-                </span>
-              </p>
-            ))}
-          </div>
-        </Card>
-      )}
+                {totalAlerts > 1 && (
+                  <span className="shrink-0 rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-bold text-warning tabular-nums">
+                    +{totalAlerts - 1}
+                  </span>
+                )}
+              </div>
+              <Icon
+                name={alertsExpanded ? "expand_less" : "expand_more"}
+                size={18}
+                className="shrink-0 text-muted"
+              />
+            </button>
+
+            {alertsExpanded && (
+              <div className="space-y-1.5 border-t border-warning/20 px-3.5 py-2.5 text-foreground">
+                {highUsageBuckets.map((stat) => (
+                  <button
+                    key={stat.bucket.id}
+                    type="button"
+                    onClick={() => setSelectedBucketId(stat.bucket.id)}
+                    className="flex w-full items-center justify-between gap-2 text-left tabular-nums hover:opacity-80 cursor-pointer"
+                  >
+                    <span className="truncate">
+                      {stat.bucket.name} {t(lang, "alerts.bucketNearCap")}
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 font-semibold",
+                        stat.spentPct >= 100 ? "text-danger" : "text-warning"
+                      )}
+                    >
+                      {Math.round(stat.spentPct)}%
+                    </span>
+                  </button>
+                ))}
+                {lowBalanceWallets.map(({ wallet, balance }) => (
+                  <p
+                    key={wallet.id}
+                    className="flex items-center justify-between gap-2 tabular-nums"
+                  >
+                    <span className="truncate">
+                      {wallet.name} {t(lang, "alerts.below")}{" "}
+                      {formatIDR(lowThresh, { compact: true, masked })}
+                    </span>
+                    <span className="shrink-0 font-semibold text-warning">
+                      {formatIDR(balance, { compact, masked })}
+                    </span>
+                  </p>
+                ))}
+              </div>
+            )}
+          </Card>
+        );
+      })()}
 
       {/* Stacked Allocation Ratio Bar */}
       <Card tone="low" className="space-y-3 p-4">

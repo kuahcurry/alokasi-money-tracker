@@ -208,8 +208,16 @@ function QuickAddSheetInner({
     [settings.fxRates]
   );
 
+  const wasOpenRef = useRef(false);
+  const receiptImageRef = useRef<string | undefined>(undefined);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
 
     setNlpInput("");
     setListening(false);
@@ -233,6 +241,7 @@ function QuickAddSheetInner({
       setTags(editingTx.tags ?? []);
       setTagDraft("");
       setReceiptImage(editingTx.receiptImage);
+      receiptImageRef.current = editingTx.receiptImage;
       setWalletId(editingTx.walletId);
       const hasAdmin = Boolean(editingTx.adminFee && editingTx.adminFee > 0);
       const hasParking = Boolean(editingTx.parkingFee && editingTx.parkingFee > 0);
@@ -282,7 +291,9 @@ function QuickAddSheetInner({
     setLinkedGoalId("");
     setTags([]);
     setTagDraft("");
-    setReceiptImage(undefined);
+    const initialSharedReceipt = sharedReceipt?.dataUrl;
+    setReceiptImage(initialSharedReceipt);
+    receiptImageRef.current = initialSharedReceipt;
     setDate(getTodayISO());
     setSplitMode(false);
     setSplitAmounts({});
@@ -532,6 +543,7 @@ function QuickAddSheetInner({
     setScanningOcr(true);
     setOcrProgress(0);
     setReceiptImage(image.dataUrl);
+    receiptImageRef.current = image.dataUrl;
     setOcrStatus(
       settings.ocrEngine === "gemini" && settings.geminiApiKey
         ? "Analyzing receipt with Gemini Vision..."
@@ -768,7 +780,7 @@ function QuickAddSheetInner({
           type === "expense" && parsedParkingFee > 0 ? parsedParkingFee : undefined,
         note: finalNote,
         tags,
-        receiptImage,
+        receiptImage: receiptImage ?? receiptImageRef.current,
       });
 
       if (
@@ -982,6 +994,7 @@ function QuickAddSheetInner({
                       aria-label="Remove receipt"
                       onClick={() => {
                         setReceiptImage(undefined);
+                        receiptImageRef.current = undefined;
                         setOcrStatus(null);
                       }}
                       className="text-muted hover:text-danger cursor-pointer"

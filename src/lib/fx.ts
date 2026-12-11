@@ -101,3 +101,109 @@ export function isFxStale(
   if (!updatedAt || !Number.isFinite(updatedAt) || updatedAt <= 0) return true;
   return now - updatedAt >= maxAgeMs;
 }
+
+export interface FxHistoryPoint {
+  date: string;
+  rate: number;
+}
+
+export interface FxHistorySeries {
+  code: string;
+  days: number;
+  points: FxHistoryPoint[];
+  latest: number;
+  min: number;
+  max: number;
+  deltaPct: number;
+  fetchedAt: number;
+}
+
+function toIsoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
+export function buildFxHistorySeries(
+  code: string,
+  days: number,
+  rawRatesByDate: Record<string, Record<string, unknown>> | undefined | null,
+  fetchedAt = Date.now()
+): FxHistorySeries {
+  const points: FxHistoryPoint[] = [];
+  if (rawRatesByDate) {
+    const sortedDates = Object.keys(rawRatesByDate).sort();
+    for (const date of sortedDates) {
+      const idrVal = rawRatesByDate[date]?.IDR;
+      if (typeof idrVal === "number" && Number.isFinite(idrVal) && idrVal > 0) {
+        points.push({ date, rate: Math.round(idrVal) });
+      }
+    }
+  }
+  const latest = points.length > 0 ? points[points.length - 1].rate : 0;
+  const first = points.length > 0 ? points[0].rate : 0;
+  const min = points.length > 0 ? Math.min(...points.map((p) => p.rate)) : 0;
+  const max = points.length > 0 ? Math.max(...points.map((p) => p.rate)) : 0;
+  const deltaPct =
+    first > 0 ? Math.round(((latest - first) / first) * 1000) / 10 : 0;
+
+  return {
+    code,
+    days,
+    points,
+    latest,
+    min,
+    max,
+    deltaPct,
+    fetchedAt,
+  };
+}
+
+const FX_HISTORY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+export async function fetchFxHistory(
+  code: string,
+  days: 7 | 30 | 90 = 30,
+  fetchImpl: typeof fetch = fetch
+): Promise<FxHistorySeries> {
+  const cacheKey = `alokasi_fx_history_${code}_${days}`;
+  try {
+    const raw = localStorage.getItem(cacheKey);
+    if (raw) {
+      const cached = JSON.parse(raw) as FxHistorySeries;
+      if (
+        cached?.points?.length >= 2 &&
+        Date.now() - (cached.fetchedAt ?? 0) < FX_HISTORY_CACHE_TTL_MS
+      ) {
+        return cached;
+      }
+    }
+  } catch {
+    // Ignore cache read failures
+  }
+
+  const end = new Date();
+  const start = new Date();
+  start.setDate(end.getDate() - days);
+
+  const url = `https://api.frankfurter.dev/v1/${toIsoDate(start)}..${toIsoDate(
+    end
+  )}?base=${encodeURIComponent(code)}&symbols=IDR`;
+
+  const data = (await fetchJsonWithTimeout(url, fetchImpl)) as {
+    rates?: Record<string, Record<string, unknown>>;
+  };
+
+  const series = buildFxHistorySeries(code, days, data?.rates);
+  if (series.points.length < 2) {
+    throw new Error(`No historical FX data for ${code}`);
+  }
+
+  try {
+    localStorage.setItem(cacheKey, JSON.stringify(series));
+  } catch {
+    // Ignore storage quota issues
+  }
+
+  return series;
+}

@@ -680,6 +680,7 @@ export async function addWishlistItem(
     amount: number;
     bucketId: string;
     note?: string;
+    links?: string[];
     cooldownHours: number;
   },
   database: AlokasiDB = db
@@ -687,12 +688,17 @@ export async function addWishlistItem(
   const id = createId("wish");
   const now = Date.now();
   const cleanHours = Math.max(1, Math.round(item.cooldownHours));
+  const cleanLinks = (item.links ?? [])
+    .map((u) => u.trim())
+    .filter(Boolean)
+    .slice(0, 5);
   await database.wishlistItems.put({
     id,
     name: item.name.trim(),
     amount: Math.max(0, Math.round(item.amount)),
     bucketId: item.bucketId,
     note: (item.note ?? "").trim(),
+    links: cleanLinks.length > 0 ? cleanLinks : undefined,
     cooldownHours: cleanHours,
     createdAt: now,
     unlockAt: now + cleanHours * 3_600_000,

@@ -1120,7 +1120,7 @@ export function InsightsView({
             {t(lang, "insights.dashedAllowance")}
           </span>
         </div>
-        <TrendBarChart points={trends} masked={masked} />
+        <TrendBarChart points={trends} masked={masked} language={lang} />
       </Card>
 
       {/* C5: Top Tags */}

@@ -323,6 +323,7 @@ export function ActivityView({
       <WalletGroupsGrid
         walletStats={summary.walletStats}
         lowBalanceThreshold={lowThresh}
+        includeEwalletInLowAlerts={settings.lowBalanceIncludeEwallet ?? false}
         compact={compact}
         masked={masked}
         language={lang}

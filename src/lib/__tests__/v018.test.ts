@@ -175,6 +175,6 @@ describe("v0.1.8 utilities", () => {
     });
 
     expect(callouts.some((c) => c.id === "spend_drop_win" && c.title.includes("lebih hemat"))).toBe(true);
-    expect(CHANGELOG[0].version).toBe("0.1.8");
+    expect(CHANGELOG.some((c) => c.version === "0.1.8")).toBe(true);
   });
 });

@@ -285,6 +285,10 @@ const DICTIONARY = {
     "plan.active": "Active",
     "plan.paused": "Paused",
     "plan.due": "Due",
+    "plan.storeLinks": "Store / E-Commerce Links",
+    "plan.addLink": "Add link",
+    "plan.onlineLogos": "Online brand logos",
+    "plan.searchingLogos": "Searching...",
 
     // Quick Add
     "quickAdd.title": "Quick Log",
@@ -342,6 +346,8 @@ const DICTIONARY = {
     "settings.defaultBucketDesc": "Pre-selected bucket for new expenses",
     "settings.lowBalanceTitle": "Low-Balance Alert Threshold",
     "settings.lowBalanceDesc": "Warn on Home & Activity when an account drops below this amount",
+    "settings.lowBalanceIncludeEwallet": "Include E-Wallets in Low-Balance Alerts",
+    "settings.lowBalanceIncludeEwalletDesc": "Off by default since e-wallets are often kept under Rp 50rb",
     "settings.haptics": "Tactile Haptics",
     "settings.hapticsDesc": "Subtle vibration on taps and saves",
     "settings.sound": "Micro Sound Rewards",
@@ -643,6 +649,10 @@ const DICTIONARY = {
     "plan.active": "Aktif",
     "plan.paused": "Dijeda",
     "plan.due": "Jatuh tempo",
+    "plan.storeLinks": "Link Toko / E-Commerce",
+    "plan.addLink": "Tambah link",
+    "plan.onlineLogos": "Logo brand online",
+    "plan.searchingLogos": "Mencari...",
 
     // Quick Add
     "quickAdd.title": "Catat Cepat",
@@ -700,6 +710,8 @@ const DICTIONARY = {
     "settings.defaultBucketDesc": "Pos yang langsung terpilih buat pengeluaran baru",
     "settings.lowBalanceTitle": "Batas Saldo Tipis",
     "settings.lowBalanceDesc": "Kasih tanda kalau saldo akun turun di bawah batas ini",
+    "settings.lowBalanceIncludeEwallet": "Sertakan E-Wallet di Peringatan Saldo Tipis",
+    "settings.lowBalanceIncludeEwalletDesc": "Nonaktif secara default karena saldo e-wallet biasanya di bawah Rp 50rb",
     "settings.haptics": "Getar Haptik",
     "settings.hapticsDesc": "Getaran halus tiap ketuk tombol dan simpan",
     "settings.sound": "Efek Suara Halus",

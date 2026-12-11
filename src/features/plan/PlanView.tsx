@@ -1,5 +1,10 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
+import {
+  formatStoreLinkLabel,
+  searchOnlineBrandLogos,
+  type BrandLogoSuggestion,
+} from "@/lib/brandLogo";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -117,6 +122,7 @@ export function PlanView({
   );
   const [wishHours, setWishHours] = useState(48);
   const [wishNote, setWishNote] = useState("");
+  const [wishLinks, setWishLinks] = useState<string[]>([""]);
 
   // IOU sheet
   const [iouSheetOpen, setIouSheetOpen] = useState(false);
@@ -136,6 +142,43 @@ export function PlanView({
   const [recDueDay, setRecDueDay] = useState(1);
   const [recBucketId, setRecBucketId] = useState(activeBuckets[0]?.id ?? "");
   const [recWalletId, setRecWalletId] = useState(wallets[0]?.id ?? "");
+  const [recLogoUrl, setRecLogoUrl] = useState<string>("");
+  const [brandSuggestions, setBrandSuggestions] = useState<BrandLogoSuggestion[]>([]);
+  const [brandSearching, setBrandSearching] = useState(false);
+
+  useEffect(() => {
+    if (!recSheetOpen) return;
+    const q = recName.trim();
+    if (q.length < 2) {
+      setBrandSuggestions([]);
+      setBrandSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setBrandSearching(true);
+    const timer = window.setTimeout(() => {
+      searchOnlineBrandLogos(q)
+        .then((list) => {
+          if (cancelled) return;
+          setBrandSuggestions(list);
+          if (!recLogoUrl && !editingRec?.logoUrl && list.length > 0) {
+            setRecLogoUrl(list[0].logoUrl);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setBrandSuggestions([]);
+        })
+        .finally(() => {
+          if (!cancelled) setBrandSearching(false);
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recSheetOpen, recName]);
 
   const streaks = useMemo(
     () => computeDisciplineStreaks(allTransactions, summary, noSpendDays, new Date()),
@@ -233,10 +276,12 @@ export function PlanView({
       bucketId: wishBucketId,
       cooldownHours: wishHours,
       note: wishNote,
+      links: wishLinks,
     });
     setWishName("");
     setWishAmountRaw("");
     setWishNote("");
+    setWishLinks([""]);
     setWishSheetOpen(false);
     onNotify("Added to cooldown wishlist");
   };
@@ -268,6 +313,7 @@ export function PlanView({
       setRecDueDay(rule.dueDay);
       setRecBucketId(rule.bucketId);
       setRecWalletId(rule.walletId);
+      setRecLogoUrl(rule.logoUrl ?? "");
     } else {
       setEditingRec(null);
       setRecName("");
@@ -276,7 +322,9 @@ export function PlanView({
       setRecDueDay(1);
       setRecBucketId(activeBuckets[0]?.id ?? "");
       setRecWalletId(wallets[0]?.id ?? "");
+      setRecLogoUrl("");
     }
+    setBrandSuggestions([]);
     setRecSheetOpen(true);
   };
 
@@ -292,6 +340,7 @@ export function PlanView({
       bucketId: recBucketId,
       walletId: recWalletId,
       icon: "event_repeat",
+      logoUrl: recLogoUrl.trim() || undefined,
       active: editingRec?.active ?? true,
       lastLoggedCycleKey: editingRec?.lastLoggedCycleKey,
       lastLoggedDate: editingRec?.lastLoggedDate,
@@ -529,6 +578,26 @@ export function PlanView({
                         </span>
                       </div>
 
+                      {item.links && item.links.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {item.links.slice(0, 5).map((rawLink, idx) => {
+                            const { href, label } = formatStoreLinkLabel(rawLink, idx);
+                            return (
+                              <a
+                                key={`${item.id}_link_${idx}`}
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded-full border border-info/30 bg-info/10 px-2.5 py-1 text-[11px] font-semibold text-info transition-colors hover:bg-info/20"
+                              >
+                                <Icon name="open_in_new" size={12} />
+                                <span>{label}</span>
+                              </a>
+                            );
+                          })}
+                        </div>
+                      )}
+
                       <div className="flex gap-2">
                         <Button
                           variant="tonal"
@@ -704,26 +773,46 @@ export function PlanView({
                 const isDue = dueIds.has(rule.id);
                 const bucketName = bucketMap.get(rule.bucketId)?.name ?? "Bucket";
                 return (
-                  <Card key={rule.id} className="flex items-center justify-between gap-2 p-4">
+                  <Card key={rule.id} className="flex items-center justify-between gap-2.5 p-4">
                     <button
                       type="button"
                       onClick={() => openRecEditor(rule)}
-                      className="min-w-0 flex-1 text-left cursor-pointer"
+                      className="flex min-w-0 flex-1 items-center gap-3 text-left cursor-pointer"
                     >
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-foreground">
-                          {rule.name}
-                        </span>
-                        {isDue && (
-                          <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning">
-                            {t(lang, "plan.due")}
-                          </span>
+                      <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-surface-high">
+                        {rule.logoUrl ? (
+                          <img
+                            src={rule.logoUrl}
+                            alt={rule.name}
+                            className="size-full bg-white object-contain p-1"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).style.display = "none";
+                            }}
+                          />
+                        ) : (
+                          <Icon
+                            name={rule.icon || "event_repeat"}
+                            size={18}
+                            className="text-primary"
+                          />
                         )}
                       </div>
-                      <p className="text-xs text-muted tabular-nums">
-                        {formatIDR(rule.amount, { masked })} · {bucketName} ·{" "}
-                        {rule.frequency === "monthly" ? `Day ${rule.dueDay}` : "Weekly"}
-                      </p>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-sm font-semibold text-foreground">
+                            {rule.name}
+                          </span>
+                          {isDue && (
+                            <span className="rounded-full bg-warning/15 px-2 py-0.5 text-[10px] font-semibold text-warning">
+                              {t(lang, "plan.due")}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-muted tabular-nums">
+                          {formatIDR(rule.amount, { masked })} · {bucketName} ·{" "}
+                          {rule.frequency === "monthly" ? `Day ${rule.dueDay}` : "Weekly"}
+                        </p>
+                      </div>
                     </button>
 
                     <div className="flex items-center gap-1.5">
@@ -947,6 +1036,55 @@ export function PlanView({
             placeholder="Why do you want this? (optional)"
             className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
           />
+
+          {/* Up to 5 E-Commerce / Store Links */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-muted">
+                {t(lang, "plan.storeLinks")} ({wishLinks.length}/5)
+              </span>
+              {wishLinks.length < 5 && (
+                <button
+                  type="button"
+                  onClick={() => setWishLinks((prev) => [...prev, ""])}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:opacity-80 cursor-pointer"
+                >
+                  <Icon name="add" size={14} />
+                  <span>{t(lang, "plan.addLink")}</span>
+                </button>
+              )}
+            </div>
+            <div className="space-y-1.5">
+              {wishLinks.map((lnk, idx) => (
+                <div key={idx} className="flex items-center gap-1.5">
+                  <input
+                    type="url"
+                    value={lnk}
+                    onChange={(e) =>
+                      setWishLinks((prev) =>
+                        prev.map((v, i) => (i === idx ? e.target.value : v))
+                      )
+                    }
+                    placeholder={`https://shopee.co.id/... (${idx + 1})`}
+                    className="min-w-0 flex-1 rounded-2xl border border-border bg-surface-high px-3.5 py-2 text-xs text-foreground outline-none focus:border-primary"
+                  />
+                  {wishLinks.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label="Remove link"
+                      onClick={() =>
+                        setWishLinks((prev) => prev.filter((_, i) => i !== idx))
+                      }
+                      className="inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted hover:text-danger cursor-pointer"
+                    >
+                      <Icon name="close" size={16} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
           <Button variant="primary" className="w-full" onClick={handleAddWishlist}>
             <span>Start Cooldown Timer</span>
           </Button>
@@ -1017,13 +1155,81 @@ export function PlanView({
         title={editingRec ? "Edit Recurring Bill" : "New Recurring Bill"}
       >
         <div className="space-y-4">
-          <input
-            type="text"
-            value={recName}
-            onChange={(e) => setRecName(e.target.value)}
-            placeholder="Name (e.g., Spotify, Gym, Wi-Fi)"
-            className="w-full rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none"
-          />
+          <div className="flex items-center gap-2.5">
+            <div className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-border bg-surface-high">
+              {recLogoUrl ? (
+                <img
+                  src={recLogoUrl}
+                  alt={recName || "Logo"}
+                  className="size-full bg-white object-contain p-1.5"
+                />
+              ) : (
+                <Icon name="event_repeat" size={20} className="text-muted" />
+              )}
+              {recLogoUrl && (
+                <button
+                  type="button"
+                  aria-label="Clear logo"
+                  onClick={() => setRecLogoUrl("")}
+                  className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full bg-black/70 text-white cursor-pointer"
+                >
+                  <Icon name="close" size={10} />
+                </button>
+              )}
+            </div>
+            <input
+              type="text"
+              value={recName}
+              onChange={(e) => setRecName(e.target.value)}
+              placeholder="Name (e.g., Netflix, Spotify, YouTube)"
+              className="min-w-0 flex-1 rounded-2xl border border-border bg-surface-high px-3.5 py-2.5 text-sm outline-none focus:border-primary"
+            />
+          </div>
+
+          {/* Online Brand Logo Suggestions */}
+          {(brandSearching || brandSuggestions.length > 0) && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-muted">
+                <span>{t(lang, "plan.onlineLogos")}</span>
+                {brandSearching && (
+                  <span className="inline-flex items-center gap-1 text-primary">
+                    <Icon name="sync" size={12} className="animate-spin" />
+                    <span>{t(lang, "plan.searchingLogos")}</span>
+                  </span>
+                )}
+              </div>
+              {brandSuggestions.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                  {brandSuggestions.map((b) => {
+                    const selected = recLogoUrl === b.logoUrl;
+                    return (
+                      <button
+                        key={b.domain}
+                        type="button"
+                        onClick={() => {
+                          void triggerHaptic("light");
+                          setRecLogoUrl(b.logoUrl);
+                        }}
+                        className={cn(
+                          "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer",
+                          selected
+                            ? "border-primary bg-primary/15 text-primary"
+                            : "border-border bg-surface-high text-foreground hover:border-primary/40"
+                        )}
+                      >
+                        <img
+                          src={b.logoUrl}
+                          alt={b.name}
+                          className="size-4 rounded-full bg-white object-contain"
+                        />
+                        <span className="max-w-[96px] truncate">{b.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           <input
             type="text"
             inputMode="numeric"
