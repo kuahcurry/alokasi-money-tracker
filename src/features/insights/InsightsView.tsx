@@ -197,32 +197,35 @@ export function InsightsView({
 
   return (
     <div className="space-y-5 pb-4">
-      <header className="flex items-center justify-between gap-2 pt-1">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">
-            {t(lang, "insights.title")}
-          </h1>
-          <p className="text-xs text-muted">
-            {t(lang, "insights.subtitle")}
-          </p>
-        </div>
+      <div className="space-y-3 lg:flex lg:items-end lg:justify-between lg:gap-4 lg:space-y-0 lg:border-b lg:border-border/60 lg:pb-4">
+        <header className="flex items-center justify-between gap-2 pt-1 lg:pt-0 lg:gap-4">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground lg:text-2xl">
+              {t(lang, "insights.title")}
+            </h1>
+            <p className="text-xs text-muted">
+              {t(lang, "insights.subtitle")}
+            </p>
+          </div>
 
-        <div className="flex items-center gap-2">
-          <PageHelpButton page="insights" />
-          <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
-          <button
-            type="button"
-            onClick={() => setWrappedOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/12 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 cursor-pointer"
-          >
-            <Icon name="auto_awesome" size={15} filled />
-            <span>{t(lang, "insights.wrapped")}</span>
-          </button>
-        </div>
-      </header>
+          <div className="flex items-center gap-2">
+            <PageHelpButton page="insights" />
+            <div className="lg:hidden">
+              <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
+            </div>
+            <button
+              type="button"
+              onClick={() => setWrappedOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/12 px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/20 cursor-pointer"
+            >
+              <Icon name="auto_awesome" size={15} filled />
+              <span>{t(lang, "insights.wrapped")}</span>
+            </button>
+          </div>
+        </header>
 
-      {onChangeCycleOffset && (
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3 py-2 text-xs">
+        {onChangeCycleOffset && (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface px-3 py-2 text-xs lg:shrink-0">
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -265,9 +268,15 @@ export function InsightsView({
           )}
         </div>
       )}
+      </div>
 
-      {/* Executive Monthly Health & Conclusions */}
-      <Card className="glass-hero space-y-4 p-4">
+      {/* Desktop 2-Column Bento Grid (preserves exact mobile order via contents + order) */}
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-12 lg:items-start lg:gap-5">
+        {/* Left Bento Column */}
+        <div className="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-5">
+          {/* Executive Monthly Health & Conclusions */}
+          <div className="order-1">
+            <Card className="glass-hero space-y-4 p-4">
         <div className="flex items-center justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -401,121 +410,10 @@ export function InsightsView({
           </ul>
         </div>
       </Card>
-
-      {/* Expenses & Income vs Prev Cycle */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <Card className="space-y-1 p-3.5 tabular-nums">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-              {t(lang, "cashflow.expenses")}
-            </span>
-            <Icon name="arrow_upward" size={14} className="text-danger" />
           </div>
-          <p className="truncate text-base font-bold text-foreground">
-            {formatIDR(cashflow.currentExpense, { compact, masked })}
-          </p>
-          <p
-            className={cn(
-              "text-[11px] font-medium",
-              cashflow.expenseDeltaPct === null
-                ? "text-muted"
-                : cashflow.expenseDeltaPct > 0
-                  ? "text-danger"
-                  : cashflow.expenseDeltaPct < 0
-                    ? "text-primary"
-                    : "text-muted"
-            )}
-          >
-            {cashflow.expenseDeltaPct === null
-              ? t(lang, "cashflow.noPrev")
-              : `${cashflow.expenseDeltaPct > 0 ? "+" : ""}${cashflow.expenseDeltaPct}% ${t(
-                  lang,
-                  "cashflow.vsPrev"
-                )}`}
-          </p>
-        </Card>
-
-        <Card className="space-y-1 p-3.5 tabular-nums">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-              {t(lang, "cashflow.income")}
-            </span>
-            <Icon name="arrow_downward" size={14} className="text-primary" />
-          </div>
-          <p className="truncate text-base font-bold text-primary">
-            {formatIDR(cashflow.currentIncome, { compact, masked })}
-          </p>
-          <p
-            className={cn(
-              "text-[11px] font-medium",
-              cashflow.incomeDeltaPct === null
-                ? "text-muted"
-                : cashflow.incomeDeltaPct > 0
-                  ? "text-primary"
-                  : cashflow.incomeDeltaPct < 0
-                    ? "text-warning"
-                    : "text-muted"
-            )}
-          >
-            {cashflow.incomeDeltaPct === null
-              ? t(lang, "cashflow.noPrev")
-              : `${cashflow.incomeDeltaPct > 0 ? "+" : ""}${cashflow.incomeDeltaPct}% ${t(
-                  lang,
-                  "cashflow.vsPrev"
-                )}`}
-          </p>
-        </Card>
-      </div>
-
-      {/* Smart Spend Callouts */}
-      {smartCallouts.length > 0 && (
-        <Card className="space-y-2.5 p-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-foreground">
-              {t(lang, "insights.smartCallouts")}
-            </h2>
-            <Icon name="auto_awesome" size={16} className="text-primary" />
-          </div>
-          <div className="space-y-2">
-            {smartCallouts.map((c) => (
-              <div
-                key={c.id}
-                className={cn(
-                  "flex items-start gap-2.5 rounded-2xl border p-3 text-xs",
-                  c.tone === "danger"
-                    ? "border-danger/30 bg-danger/10"
-                    : c.tone === "warning"
-                      ? "border-warning/30 bg-warning/10"
-                      : c.tone === "positive"
-                        ? "border-primary/30 bg-primary/10"
-                        : "border-info/30 bg-info/10"
-                )}
-              >
-                <Icon
-                  name={c.icon}
-                  size={16}
-                  className={cn(
-                    "mt-0.5 shrink-0",
-                    c.tone === "danger"
-                      ? "text-danger"
-                      : c.tone === "warning"
-                        ? "text-warning"
-                        : c.tone === "positive"
-                          ? "text-primary"
-                          : "text-info"
-                  )}
-                />
-                <div className="min-w-0">
-                  <p className="font-semibold text-foreground">{c.title}</p>
-                  <p className="mt-0.5 text-[11px] text-muted">{c.detail}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </Card>
-      )}
 
       {/* Unified Insights Hub: Net Liquid, Hidden Fees, Daily Limits, Email Reports */}
+      <div className="order-4">
       <Card className="space-y-3.5 p-4">
         <SlidingSegmentedControl
           value={hubTab}
@@ -822,8 +720,163 @@ export function InsightsView({
           </div>
         )}
       </Card>
+      </div>
+
+      {/* C3: Spending Calendar Heatmap */}
+      <div className="order-9">
+      <Card className="space-y-3 p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-foreground">
+            {t(lang, "insights.heatmap")}
+          </h2>
+          <Icon name="calendar_month" size={18} className="text-muted" />
+        </div>
+        <SpendingHeatmap
+          transactions={allTransactions}
+          noSpendDays={noSpendDays}
+          masked={masked}
+          language={lang}
+          onSelectDate={onInspectDate}
+        />
+      </Card>
+      </div>
+
+      {/* C4: 6-Month Spending & Savings Trend */}
+      <div className="order-11">
+      <Card className="space-y-3 p-4">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-foreground">
+            {t(lang, "insights.sixMonthTrend")}
+          </h2>
+          <span className="text-[11px] text-muted">
+            {t(lang, "insights.dashedAllowance")}
+          </span>
+        </div>
+        <TrendBarChart points={trends} masked={masked} language={lang} />
+      </Card>
+      </div>
+      </div>
+      {/* End Left Bento Column */}
+
+      {/* Right Bento Column */}
+      <div className="contents lg:col-span-5 lg:flex lg:flex-col lg:gap-5">
+        {/* Expenses & Income vs Prev Cycle */}
+        <div className="order-2 grid grid-cols-2 gap-2.5">
+          <Card className="space-y-1 p-3.5 tabular-nums">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                {t(lang, "cashflow.expenses")}
+              </span>
+              <Icon name="arrow_upward" size={14} className="text-danger" />
+            </div>
+            <p className="truncate text-base font-bold text-foreground">
+              {formatIDR(cashflow.currentExpense, { compact, masked })}
+            </p>
+            <p
+              className={cn(
+                "text-[11px] font-medium",
+                cashflow.expenseDeltaPct === null
+                  ? "text-muted"
+                  : cashflow.expenseDeltaPct > 0
+                    ? "text-danger"
+                    : cashflow.expenseDeltaPct < 0
+                      ? "text-primary"
+                      : "text-muted"
+              )}
+            >
+              {cashflow.expenseDeltaPct === null
+                ? t(lang, "cashflow.noPrev")
+                : `${cashflow.expenseDeltaPct > 0 ? "+" : ""}${cashflow.expenseDeltaPct}% ${t(
+                    lang,
+                    "cashflow.vsPrev"
+                  )}`}
+            </p>
+          </Card>
+
+          <Card className="space-y-1 p-3.5 tabular-nums">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+                {t(lang, "cashflow.income")}
+              </span>
+              <Icon name="arrow_downward" size={14} className="text-primary" />
+            </div>
+            <p className="truncate text-base font-bold text-primary">
+              {formatIDR(cashflow.currentIncome, { compact, masked })}
+            </p>
+            <p
+              className={cn(
+                "text-[11px] font-medium",
+                cashflow.incomeDeltaPct === null
+                  ? "text-muted"
+                  : cashflow.incomeDeltaPct > 0
+                    ? "text-primary"
+                    : cashflow.incomeDeltaPct < 0
+                      ? "text-warning"
+                      : "text-muted"
+              )}
+            >
+              {cashflow.incomeDeltaPct === null
+                ? t(lang, "cashflow.noPrev")
+                : `${cashflow.incomeDeltaPct > 0 ? "+" : ""}${cashflow.incomeDeltaPct}% ${t(
+                    lang,
+                    "cashflow.vsPrev"
+                  )}`}
+            </p>
+          </Card>
+        </div>
+
+        {/* Smart Spend Callouts */}
+        {smartCallouts.length > 0 && (
+          <div className="order-3">
+            <Card className="space-y-2.5 p-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-foreground">
+                  {t(lang, "insights.smartCallouts")}
+                </h2>
+                <Icon name="auto_awesome" size={16} className="text-primary" />
+              </div>
+              <div className="space-y-2">
+                {smartCallouts.map((c) => (
+                  <div
+                    key={c.id}
+                    className={cn(
+                      "flex items-start gap-2.5 rounded-2xl border p-3 text-xs",
+                      c.tone === "danger"
+                        ? "border-danger/30 bg-danger/10"
+                        : c.tone === "warning"
+                          ? "border-warning/30 bg-warning/10"
+                          : c.tone === "positive"
+                            ? "border-primary/30 bg-primary/10"
+                            : "border-info/30 bg-info/10"
+                    )}
+                  >
+                    <Icon
+                      name={c.icon}
+                      size={16}
+                      className={cn(
+                        "mt-0.5 shrink-0",
+                        c.tone === "danger"
+                          ? "text-danger"
+                          : c.tone === "warning"
+                            ? "text-warning"
+                            : c.tone === "positive"
+                              ? "text-primary"
+                              : "text-info"
+                      )}
+                    />
+                    <div className="min-w-0">
+                      <p className="font-semibold text-foreground">{c.title}</p>
+                      <p className="mt-0.5 text-[11px] text-muted">{c.detail}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          </div>
+        )}
 
       {/* End-of-Cycle Forecast & Runway */}
+      <div className="order-5">
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
@@ -890,8 +943,10 @@ export function InsightsView({
           </div>
         </div>
       </Card>
+      </div>
 
       {/* C2: Spending Breakdown Donut */}
+      <div className="order-6">
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
@@ -912,8 +967,10 @@ export function InsightsView({
           />
         )}
       </Card>
+      </div>
 
       {/* Weekday vs Weekend Habit Profile */}
+      <div className="order-7">
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
@@ -967,8 +1024,10 @@ export function InsightsView({
           </span>
         </div>
       </Card>
+      </div>
 
       {/* Budget Variance & Sub-Bucket Leaderboard */}
+      <div className="order-8">
       <Card className="space-y-4 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
@@ -1028,25 +1087,10 @@ export function InsightsView({
           </div>
         )}
       </Card>
-
-      {/* C3: Spending Calendar Heatmap */}
-      <Card className="space-y-3 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground">
-            {t(lang, "insights.heatmap")}
-          </h2>
-          <Icon name="calendar_month" size={18} className="text-muted" />
-        </div>
-        <SpendingHeatmap
-          transactions={allTransactions}
-          noSpendDays={noSpendDays}
-          masked={masked}
-          language={lang}
-          onSelectDate={onInspectDate}
-        />
-      </Card>
+      </div>
 
       {/* C1: Burn-Rate Pace per Bucket */}
+      <div className="order-10">
       <Card className="space-y-4 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
@@ -1109,21 +1153,10 @@ export function InsightsView({
           })}
         </div>
       </Card>
-
-      {/* C4: 6-Month Spending & Savings Trend */}
-      <Card className="space-y-3 p-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-foreground">
-            {t(lang, "insights.sixMonthTrend")}
-          </h2>
-          <span className="text-[11px] text-muted">
-            {t(lang, "insights.dashedAllowance")}
-          </span>
-        </div>
-        <TrendBarChart points={trends} masked={masked} language={lang} />
-      </Card>
+      </div>
 
       {/* C5: Top Tags */}
+      <div className="order-12">
       <Card className="space-y-3 p-4">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-foreground">
@@ -1154,6 +1187,11 @@ export function InsightsView({
           </div>
         )}
       </Card>
+      </div>
+      </div>
+      {/* End Right Bento Column */}
+      </div>
+      {/* End Desktop 2-Column Bento Grid */}
 
       {/* C6: Monthly Wrapped Summary Sheet */}
       <Sheet

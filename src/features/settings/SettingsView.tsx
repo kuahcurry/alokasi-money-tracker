@@ -840,20 +840,20 @@ export function SettingsView({
 
   return (
     <div className="space-y-5 pb-4">
-      <header className="flex items-center justify-between gap-3 pt-1">
+      <header className="flex items-center justify-between gap-3 pt-1 lg:border-b lg:border-border/60 lg:pb-4 lg:pt-0">
         <div className="flex items-center gap-3">
           {onBack && (
             <button
               type="button"
               aria-label="Back"
               onClick={onBack}
-              className="inline-flex size-10 items-center justify-center rounded-full border border-border bg-surface text-foreground hover:bg-surface-high cursor-pointer"
+              className="inline-flex size-10 items-center justify-center rounded-full border border-border bg-surface text-foreground hover:bg-surface-high cursor-pointer lg:hidden"
             >
               <Icon name="arrow_back" size={20} />
             </button>
           )}
           <div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground">
+            <h1 className="text-xl font-bold tracking-tight text-foreground lg:text-2xl">
               {t(settings.language, "settings.title")}
             </h1>
             <p className="text-xs text-muted">
@@ -864,6 +864,7 @@ export function SettingsView({
         <PageHelpButton page="settings" />
       </header>
 
+      <div className="space-y-5 lg:grid lg:grid-cols-2 lg:items-start lg:gap-5 lg:space-y-0">
       {/* Allowance & Cycle */}
       <Card className="divide-y divide-border p-1">
         <button
@@ -1597,7 +1598,7 @@ export function SettingsView({
       </Card>
 
       {/* Minimalist App Footer */}
-      <footer className="flex flex-col items-center gap-1.5 py-3 text-center">
+      <footer className="flex flex-col items-center gap-1.5 py-3 text-center lg:col-span-2">
         <div className="flex items-center gap-2">
           <AlokasiLogo size={20} />
           <span className="text-xs font-semibold text-foreground">
@@ -1608,6 +1609,7 @@ export function SettingsView({
           Private · Offline-First · Saved on your device
         </p>
       </footer>
+      </div>
 
       {/* Allowance Sheet */}
       <Sheet

@@ -359,9 +359,9 @@ export function PlanView({
 
   return (
     <div className="space-y-5 pb-4">
-      <header className="flex items-center justify-between gap-2 pt-1">
+      <header className="flex items-center justify-between gap-2 pt-1 lg:border-b lg:border-border/60 lg:pb-4 lg:pt-0">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">
+          <h1 className="text-xl font-bold tracking-tight text-foreground lg:text-2xl">
             {t(lang, "plan.title")}
           </h1>
           <p className="text-xs text-muted">
@@ -370,7 +370,9 @@ export function PlanView({
         </div>
         <div className="flex items-center gap-2">
           <PageHelpButton page="plan" />
-          <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
+          <div className="lg:hidden">
+            <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
+          </div>
         </div>
       </header>
 
@@ -424,7 +426,7 @@ export function PlanView({
         <SlidingSegmentedControl
           value={subTab}
           onChange={setSubTab}
-          className="bg-surface"
+          className="bg-surface lg:max-w-md"
           options={[
             { id: "goals", label: t(lang, "plan.tabGoals") },
             { id: "cooldown", label: t(lang, "plan.tabWishlist") },
@@ -456,7 +458,7 @@ export function PlanView({
               {t(lang, "plan.goalsEmpty")}
             </Card>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
               {savingsGoals.map((goal) => {
                 const proj = computeGoalProjection(goal);
                 const token = BUCKET_COLOR_TOKENS[goal.color];
@@ -543,7 +545,7 @@ export function PlanView({
               {t(lang, "plan.wishlistEmpty")}
             </Card>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
               {wishlistItems
                 .filter((w) => w.status === "cooling")
                 .map((item) => {
@@ -689,7 +691,7 @@ export function PlanView({
               {t(lang, "plan.iousEmpty")}
             </Card>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-2 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
               {ious.map((item) => (
                 <Card
                   key={item.id}
@@ -768,7 +770,7 @@ export function PlanView({
               {t(lang, "plan.billsEmpty")}
             </Card>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-2.5 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
               {recurringRules.map((rule) => {
                 const isDue = dueIds.has(rule.id);
                 const bucketName = bucketMap.get(rule.bucketId)?.name ?? "Bucket";

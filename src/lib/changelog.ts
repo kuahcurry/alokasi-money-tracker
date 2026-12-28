@@ -19,7 +19,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       features: [
         "Native Windows Desktop App powered by Tauri v2 (~4-6 MB installer, ultra-low RAM/CPU via WebView2).",
         "True 2-Way Mobile <-> Desktop Auto-Sync via GitHub Gist — automatically pulls newer changes on open/focus before pushing so devices never overwrite each other.",
-        "Responsive Desktop UI with left sidebar navigation, wide multi-column layout, centered dialogs, live Sync button, and keyboard shortcuts (N / Ctrl+K for Quick Log, 1-5 for tabs).",
+        "Notion-inspired Desktop Workspace UI with collapsible left sidebar (Ctrl+\\), sticky breadcrumb top bar, wide multi-column layouts, database filter toolbar, centered pop-in dialogs, live Sync button, and keyboard shortcuts (N / Ctrl+K for Quick Log, 1-6 for tabs).",
       ],
       fixes: [
         "Preserved local sync credentials and device preferences cleanly when pulling cloud backups from another device.",
@@ -29,7 +29,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       features: [
         "Aplikasi Desktop Windows native berbasis Tauri v2 (installer ringan ~4-6 MB, hemat RAM & CPU pakai WebView2).",
         "Auto-Sync 2 Arah (HP <-> Desktop) via GitHub Gist — otomatis menarik data terbaru saat aplikasi dibuka/difokuskan sebelum mendorong perubahan agar tidak saling menimpa.",
-        "Tampilan Desktop responsif dengan sidebar kiri, layout lebar multi-kolom, dialog di tengah layar, tombol Sync cepat, dan pintasan keyboard (N / Ctrl+K untuk Catat Cepat, 1-5 untuk pindah tab).",
+        "Antarmuka Desktop ala Notion dengan sidebar kiri yang bisa dilipat (Ctrl+\\), top bar breadcrumb, layout lebar multi-kolom, toolbar filter database, dialog pop-in di tengah layar, tombol Sync cepat, dan pintasan keyboard (N / Ctrl+K untuk Catat Cepat, 1-6 untuk pindah tab).",
       ],
       fixes: [
         "Menjaga token sinkronisasi dan preferensi perangkat tetap aman saat menarik cadangan cloud dari perangkat lain.",

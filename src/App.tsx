@@ -6,7 +6,7 @@ import { AlokasiLogo } from "@/components/ui/AlokasiLogo";
 import { CelebrationBurst } from "@/components/ui/CelebrationBurst";
 import { ElasticScrollContainer } from "@/components/ui/ElasticScrollContainer";
 import { Icon } from "@/components/ui/Icon";
-import { updateSettings } from "@/db/actions";
+import { togglePrivacyBlur, updateSettings } from "@/db/actions";
 import type { Transaction } from "@/db/types";
 import { ActivityView } from "@/features/activity/ActivityView";
 import { BucketsView } from "@/features/buckets/BucketsView";
@@ -135,6 +135,7 @@ export default function App() {
   const [availableUpdate, setAvailableUpdate] = useState<ApkUpdateInfo | null>(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatusState>("idle");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const scrollShellRef = useRef<HTMLDivElement | null>(null);
   const initialLockCheckedRef = useRef(false);
   const hiddenAtRef = useRef<number | null>(null);
@@ -204,6 +205,12 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         openQuickAdd({ tab: "expense" });
+        return;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key === "\\") {
+        e.preventDefault();
+        setSidebarCollapsed((v) => !v);
         return;
       }
 
@@ -561,104 +568,233 @@ export default function App() {
       settings.lastActiveCycleKey !== activeCycleWindow.cycleKey
   );
   const activePrimaryIndex = DOCK_SLOT_INDEX[activeTab];
+  const activePageTitle = t(
+    settings.language,
+    activeTab === "home"
+      ? "nav.home"
+      : activeTab === "activity"
+        ? "nav.activity"
+        : activeTab === "insights"
+          ? "nav.insights"
+          : activeTab === "plan"
+            ? "nav.plan"
+            : activeTab === "buckets"
+              ? "nav.buckets"
+              : "nav.settings"
+  );
+
+  const handleDesktopManualSync = async () => {
+    const ok = await runGistAutoSyncNow(true, "two_way");
+    setToast(
+      ok
+        ? settings.language === "id"
+          ? "Sinkronisasi cloud selesai"
+          : "Cloud sync completed"
+        : settings.language === "id"
+          ? "Gagal sinkronisasi cloud"
+          : "Cloud sync failed"
+    );
+  };
 
   return (
     <div className="relative mx-auto h-dvh w-full max-w-md overflow-hidden bg-canvas text-foreground lg:max-w-none lg:flex lg:flex-row">
-      {/* Desktop Left Sidebar Navigation */}
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-border lg:bg-surface-low lg:p-4">
-        <div className="space-y-5">
-          <div className="flex items-center gap-2.5 px-2 pt-1">
-            <AlokasiLogo size={34} />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-bold tracking-tight text-foreground">
+      {/* Notion-Style Collapsible Left Sidebar (Desktop) */}
+      <aside
+        className={cn(
+          "hidden lg:flex lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-border/80 lg:bg-surface-low transition-[width,opacity] duration-200 ease-out overflow-hidden",
+          sidebarCollapsed ? "lg:w-0 lg:border-r-0 lg:opacity-0" : "lg:w-60 lg:opacity-100"
+        )}
+      >
+        <div className="flex flex-col gap-3 p-3">
+          {/* Workspace Switcher Row */}
+          <div className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5">
+            <div className="flex min-w-0 items-center gap-2">
+              <AlokasiLogo size={22} />
+              <span className="truncate text-sm font-semibold tracking-tight text-foreground">
                 Alokasi
-              </p>
-              <p className="text-[11px] text-muted tabular-nums">
-                v{APP_VERSION} · Desktop
-              </p>
+              </span>
+              <span className="rounded bg-surface-high px-1.5 py-0.5 text-[10px] font-medium text-muted tabular-nums">
+                v{APP_VERSION}
+              </span>
             </div>
+            <button
+              type="button"
+              title="Toggle sidebar (Ctrl+\)"
+              aria-label="Collapse sidebar"
+              onClick={() => setSidebarCollapsed(true)}
+              className="inline-flex size-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-high hover:text-foreground cursor-pointer"
+            >
+              <Icon name="keyboard_double_arrow_left" size={17} />
+            </button>
           </div>
 
+          {/* Notion-Style Quick Command / Quick Log Bar */}
           <button
             type="button"
             onClick={() => {
               void triggerHaptic("medium");
               openQuickAdd({ tab: "expense" });
             }}
-            className="flex w-full items-center justify-between rounded-2xl bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition-opacity hover:opacity-95 active:scale-[0.99] cursor-pointer"
+            className="flex w-full items-center justify-between rounded-lg border border-border/80 bg-surface px-2.5 py-1.5 text-xs text-muted transition-colors hover:border-foreground/20 hover:text-foreground cursor-pointer"
           >
             <span className="inline-flex items-center gap-2">
-              <Icon name="add" size={19} />
-              <span>{t(settings.language, "quickAdd.title")}</span>
+              <Icon name="add_circle" size={16} className="text-primary" />
+              <span className="font-medium text-foreground">
+                {t(settings.language, "quickAdd.title")}
+              </span>
             </span>
-            <kbd className="rounded-md bg-black/15 px-1.5 py-0.5 text-[10px] font-bold">
-              N
+            <kbd className="rounded border border-border bg-surface-high px-1.5 py-0.5 text-[10px] font-medium text-muted">
+              Ctrl K
             </kbd>
           </button>
 
-          <nav aria-label="Desktop navigation" className="space-y-1">
-            {(
-              [
-                { id: "home", labelKey: "nav.home", icon: "home", shortcut: "1" },
-                { id: "activity", labelKey: "nav.activity", icon: "receipt_long", shortcut: "2" },
-                { id: "insights", labelKey: "nav.insights", icon: "insights", shortcut: "3" },
-                { id: "plan", labelKey: "nav.plan", icon: "flag", shortcut: "4" },
-                { id: "buckets", labelKey: "nav.buckets", icon: "pie_chart", shortcut: "5" },
-                { id: "settings", labelKey: "nav.settings", icon: "settings", shortcut: "6" },
-              ] as const
-            ).map((item) => {
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigateTab(item.id)}
-                  className={cn(
-                    "flex w-full items-center justify-between rounded-2xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer",
-                    active
-                      ? "bg-primary/15 text-primary font-semibold"
-                      : "text-muted hover:bg-surface-high hover:text-foreground"
-                  )}
-                >
-                  <span className="inline-flex items-center gap-3">
-                    <Icon name={item.icon} size={20} filled={active} />
-                    <span>{t(settings.language, item.labelKey)}</span>
-                    {item.id === "plan" && showPlanBadge && (
-                      <span className="size-1.5 rounded-full bg-warning" />
+          {/* Grouped Notion Workspace Navigation */}
+          <nav aria-label="Desktop workspace navigation" className="space-y-4 pt-1">
+            <div className="space-y-0.5">
+              <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted/75">
+                {settings.language === "id" ? "Ruang Kerja" : "Workspace"}
+              </p>
+              {(
+                [
+                  { id: "home", labelKey: "nav.home", icon: "home", shortcut: "1" },
+                  { id: "activity", labelKey: "nav.activity", icon: "receipt_long", shortcut: "2" },
+                  { id: "insights", labelKey: "nav.insights", icon: "insights", shortcut: "3" },
+                  { id: "plan", labelKey: "nav.plan", icon: "flag", shortcut: "4" },
+                ] as const
+              ).map((item) => {
+                const active = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => navigateTab(item.id)}
+                    className={cn(
+                      "group flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-[13px] transition-colors cursor-pointer",
+                      active
+                        ? "bg-surface-high font-semibold text-foreground"
+                        : "font-medium text-muted hover:bg-surface-high/60 hover:text-foreground"
                     )}
-                  </span>
-                  <span className="text-[10px] text-muted/70 tabular-nums">
-                    {item.shortcut}
-                  </span>
-                </button>
-              );
-            })}
+                  >
+                    <span className="inline-flex items-center gap-2.5">
+                      <Icon
+                        name={item.icon}
+                        size={17}
+                        filled={active}
+                        className={active ? "text-primary" : "text-muted group-hover:text-foreground"}
+                      />
+                      <span>{t(settings.language, item.labelKey)}</span>
+                      {item.id === "plan" && showPlanBadge && (
+                        <span className="size-1.5 rounded-full bg-warning" />
+                      )}
+                    </span>
+                    <span className="text-[10px] text-muted/50 opacity-0 transition-opacity group-hover:opacity-100 tabular-nums">
+                      {item.shortcut}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="space-y-0.5">
+              <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted/75">
+                {settings.language === "id" ? "Keuangan & Alat" : "Finance & Tools"}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateTab("buckets")}
+                className={cn(
+                  "group flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-[13px] transition-colors cursor-pointer",
+                  activeTab === "buckets"
+                    ? "bg-surface-high font-semibold text-foreground"
+                    : "font-medium text-muted hover:bg-surface-high/60 hover:text-foreground"
+                )}
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Icon
+                    name="pie_chart"
+                    size={17}
+                    filled={activeTab === "buckets"}
+                    className={activeTab === "buckets" ? "text-primary" : "text-muted group-hover:text-foreground"}
+                  />
+                  <span>{t(settings.language, "nav.buckets")}</span>
+                </span>
+                <span className="text-[10px] text-muted/50 opacity-0 transition-opacity group-hover:opacity-100 tabular-nums">
+                  5
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCalcOpen(true)}
+                className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] font-medium text-muted transition-colors hover:bg-surface-high/60 hover:text-foreground cursor-pointer"
+              >
+                <Icon name="calculate" size={17} className="text-muted group-hover:text-foreground" />
+                <span>{t(settings.language, "tools.calculator")}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAffordOpen(true)}
+                className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] font-medium text-muted transition-colors hover:bg-surface-high/60 hover:text-foreground cursor-pointer"
+              >
+                <Icon name="shopping_bag" size={17} className="text-muted group-hover:text-foreground" />
+                <span>{t(settings.language, "tools.affordCheck")}</span>
+              </button>
+            </div>
+
+            <div className="space-y-0.5">
+              <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted/75">
+                {settings.language === "id" ? "Sistem" : "System"}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateTab("settings")}
+                className={cn(
+                  "group flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-[13px] transition-colors cursor-pointer",
+                  activeTab === "settings"
+                    ? "bg-surface-high font-semibold text-foreground"
+                    : "font-medium text-muted hover:bg-surface-high/60 hover:text-foreground"
+                )}
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <Icon
+                    name="settings"
+                    size={17}
+                    filled={activeTab === "settings"}
+                    className={activeTab === "settings" ? "text-primary" : "text-muted group-hover:text-foreground"}
+                  />
+                  <span>{t(settings.language, "nav.settings")}</span>
+                </span>
+                <span className="text-[10px] text-muted/50 opacity-0 transition-opacity group-hover:opacity-100 tabular-nums">
+                  6
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setWhatsNewOpen(true)}
+                className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] font-medium text-muted transition-colors hover:bg-surface-high/60 hover:text-foreground cursor-pointer"
+              >
+                <Icon name="new_releases" size={17} className="text-muted group-hover:text-foreground" />
+                <span>{t(settings.language, "settings.whatsNew")}</span>
+              </button>
+            </div>
           </nav>
         </div>
 
-        <div className="space-y-2 border-t border-border pt-3">
+        {/* Sidebar Bottom Status */}
+        <div className="border-t border-border/70 p-3">
           {settings.githubGistToken ? (
             <button
               type="button"
               disabled={syncStatus === "syncing"}
-              onClick={async () => {
-                const ok = await runGistAutoSyncNow(true, "two_way");
-                setToast(
-                  ok
-                    ? settings.language === "id"
-                      ? "Sinkronisasi cloud selesai"
-                      : "Cloud sync completed"
-                    : settings.language === "id"
-                      ? "Gagal sinkronisasi cloud"
-                      : "Cloud sync failed"
-                );
-              }}
-              className="flex w-full items-center justify-between rounded-2xl border border-border bg-surface px-3 py-2 text-xs transition-colors hover:bg-surface-high disabled:opacity-60 cursor-pointer"
+              onClick={handleDesktopManualSync}
+              className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs text-muted transition-colors hover:bg-surface-high hover:text-foreground disabled:opacity-60 cursor-pointer"
             >
-              <span className="inline-flex items-center gap-2 font-medium text-foreground">
+              <span className="inline-flex items-center gap-2 font-medium">
                 <Icon
                   name={syncStatus === "syncing" ? "sync" : "cloud_done"}
-                  size={16}
+                  size={15}
                   className={cn(
                     syncStatus === "syncing"
                       ? "animate-spin text-primary"
@@ -673,8 +809,8 @@ export default function App() {
                       ? "Menyinkronkan..."
                       : "Syncing..."
                     : settings.language === "id"
-                      ? "Sync 2-Arah"
-                      : "2-Way Sync"}
+                      ? "Tersinkron"
+                      : "Synced"}
                 </span>
               </span>
               <span className="text-[10px] text-muted tabular-nums">
@@ -690,9 +826,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigateTab("settings")}
-              className="flex w-full items-center gap-2 rounded-2xl border border-dashed border-border bg-surface px-3 py-2 text-xs font-medium text-muted hover:border-primary/40 hover:text-foreground cursor-pointer"
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface-high hover:text-foreground cursor-pointer"
             >
-              <Icon name="cloud_off" size={16} />
+              <Icon name="cloud_off" size={15} />
               <span>
                 {settings.language === "id"
                   ? "Hubungkan Sync HP"
@@ -703,11 +839,106 @@ export default function App() {
         </div>
       </aside>
 
-      <ElasticScrollContainer
-        scrollRef={scrollShellRef}
-        className="app-scroll-shell flex-1 min-w-0"
-      >
-        <main className="safe-top-pad mx-auto w-full max-w-md px-4 pb-36 lg:max-w-3xl lg:px-8 lg:pt-6 lg:pb-12">
+      {/* Main Content Workspace Column */}
+      <div className="flex h-full flex-1 min-w-0 flex-col overflow-hidden">
+        {/* Notion-Style Sticky Top Breadcrumb Bar (Desktop) */}
+        <header className="hidden lg:flex lg:h-12 lg:shrink-0 lg:items-center lg:justify-between lg:border-b lg:border-border/70 lg:bg-canvas/90 lg:px-6 lg:backdrop-blur-md">
+          <div className="flex min-w-0 items-center gap-2 text-xs">
+            {sidebarCollapsed && (
+              <button
+                type="button"
+                title="Open sidebar (Ctrl+\)"
+                aria-label="Open sidebar"
+                onClick={() => setSidebarCollapsed(false)}
+                className="inline-flex size-7 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-high hover:text-foreground cursor-pointer"
+              >
+                <Icon name="menu" size={18} />
+              </button>
+            )}
+            <span className="text-muted">Alokasi</span>
+            <span className="text-muted/50">/</span>
+            <span className="font-semibold text-foreground">{activePageTitle}</span>
+            <span className="ml-1 rounded-md border border-border bg-surface px-2 py-0.5 text-[11px] font-medium text-muted tabular-nums">
+              {summary.cycle.label}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {settings.githubGistToken && (
+              <button
+                type="button"
+                disabled={syncStatus === "syncing"}
+                onClick={handleDesktopManualSync}
+                title="Sync now"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-muted transition-colors hover:bg-surface-high hover:text-foreground cursor-pointer"
+              >
+                <Icon
+                  name={syncStatus === "syncing" ? "sync" : "cloud_done"}
+                  size={15}
+                  className={cn(
+                    syncStatus === "syncing"
+                      ? "animate-spin text-primary"
+                      : syncStatus === "error"
+                        ? "text-danger"
+                        : "text-primary"
+                  )}
+                />
+                <span>
+                  {syncStatus === "syncing"
+                    ? settings.language === "id"
+                      ? "Sync..."
+                      : "Syncing..."
+                    : settings.language === "id"
+                      ? "Sync"
+                      : "Sync"}
+                </span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              title={settings.privacyBlur ? "Show balances" : "Hide balances"}
+              onClick={() => void togglePrivacyBlur()}
+              className="inline-flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-high hover:text-foreground cursor-pointer"
+            >
+              <Icon
+                name={settings.privacyBlur ? "visibility_off" : "visibility"}
+                size={17}
+              />
+            </button>
+
+            <button
+              type="button"
+              title="Toggle theme"
+              onClick={() =>
+                void updateSettings({
+                  theme: settings.theme === "light" ? "oled" : "light",
+                })
+              }
+              className="inline-flex size-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-high hover:text-foreground cursor-pointer"
+            >
+              <Icon
+                name={settings.theme === "light" ? "dark_mode" : "light_mode"}
+                size={17}
+              />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openQuickAdd({ tab: "expense" })}
+              className="ml-1 inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90 cursor-pointer"
+            >
+              <Icon name="add" size={16} />
+              <span>{settings.language === "id" ? "Catat Baru" : "New Entry"}</span>
+            </button>
+          </div>
+        </header>
+
+        <ElasticScrollContainer
+          scrollRef={scrollShellRef}
+          className="app-scroll-shell flex-1 min-w-0 lg:h-auto"
+        >
+          <main className="safe-top-pad mx-auto w-full max-w-md px-4 pb-36 lg:max-w-5xl xl:max-w-6xl lg:px-10 lg:pt-6 lg:pb-14">
           {availableUpdate?.hasUpdate &&
             !updateBannerDismissed &&
             activeTab !== "settings" && (
@@ -875,12 +1106,13 @@ export default function App() {
         </div>
       </main>
       </ElasticScrollContainer>
+      </div>
 
       <CelebrationBurst burstKey={celebrationKey} />
 
       {/* Toast Feedback */}
       {toast && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.9rem+env(safe-area-inset-bottom))] z-40 mx-auto flex justify-center px-4 animate-fade-in">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(5.9rem+env(safe-area-inset-bottom))] z-40 mx-auto flex justify-center px-4 animate-fade-in lg:inset-x-auto lg:bottom-6 lg:right-6 lg:justify-end">
           <div className="glass-pill rounded-full px-4 py-2 text-xs font-medium text-foreground">
             {toast}
           </div>

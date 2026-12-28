@@ -18,6 +18,7 @@ interface WalletGroupsGridProps {
   walletStats: WalletStat[];
   lowBalanceThreshold?: number;
   includeEwalletInLowAlerts?: boolean;
+  desktopFourCols?: boolean;
   compact: boolean;
   masked: boolean;
   language?: AppLanguage;
@@ -56,6 +57,7 @@ export function WalletGroupsGrid({
   walletStats,
   lowBalanceThreshold = 0,
   includeEwalletInLowAlerts = false,
+  desktopFourCols = false,
   compact,
   masked,
   language,
@@ -121,7 +123,12 @@ export function WalletGroupsGrid({
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-2.5">
+      <div
+        className={cn(
+          "grid grid-cols-2 gap-2.5",
+          desktopFourCols && "lg:grid-cols-4 lg:gap-3"
+        )}
+      >
         {groups.map((group) => {
           const isGroupFiltered = activeCategory === group.category;
           const label = getGroupLabel(group.category);

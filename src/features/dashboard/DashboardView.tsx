@@ -245,8 +245,8 @@ export function DashboardView({
 
   return (
     <div className="space-y-5 pb-4">
-      {/* Top Bar */}
-      <header className="flex items-center justify-between pt-1">
+      {/* Top Bar (Mobile) */}
+      <header className="flex items-center justify-between pt-1 lg:hidden">
         <div className="flex items-center gap-2.5">
           <AlokasiLogo size={36} />
           <div>
@@ -283,6 +283,20 @@ export function DashboardView({
             <Icon name="settings" size={19} />
           </button>
         </div>
+      </header>
+
+      {/* Notion-Style Page Title (Desktop) */}
+      <header className="hidden lg:flex lg:items-end lg:justify-between lg:border-b lg:border-border/60 lg:pb-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
+            {getTimeGreeting(lang)}
+          </h1>
+          <p className="mt-0.5 text-xs text-muted tabular-nums">
+            {summary.cycle.label} · {summary.cycle.daysRemaining}
+            {t(lang, "home.daysLeft")}
+          </p>
+        </div>
+        <PageHelpButton page="home" />
       </header>
 
       {/* Payday Cycle-Close Recap Prompt */}
@@ -351,8 +365,13 @@ export function DashboardView({
         </Card>
       )}
 
-      {/* Hero Allowance Card */}
-      <Card className="glass-hero space-y-4 p-5">
+      {/* Main Responsive 2-Column Desktop Canvas (preserves exact mobile order via contents + order) */}
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-12 lg:items-start lg:gap-6">
+        {/* Left Primary Column (Desktop) */}
+        <div className="contents lg:col-span-7 lg:flex lg:flex-col lg:gap-5">
+          {/* Hero Allowance Card */}
+          <div className="order-1">
+            <Card className="glass-hero space-y-4 p-5">
         {onChangeCycleOffset && (
           <div className="flex items-center justify-between gap-2 border-b border-border/60 pb-2.5 text-xs">
             <div className="flex items-center gap-1.5">
@@ -492,8 +511,10 @@ export function DashboardView({
           )}
         </div>
       </Card>
+          </div>
 
       {/* Unified Cashflow & Daily Pulse Summary */}
+      <div className="order-2">
       <Card className="overflow-hidden p-0">
         <div className="grid grid-cols-2 divide-x divide-border/60">
           <div className="space-y-0.5 px-3.5 py-3 tabular-nums">
@@ -639,197 +660,57 @@ export function DashboardView({
           </div>
         )}
       </Card>
-
-      {/* Quick Tools: Money Calculator & Can I Afford It? */}
-      {(onOpenCalculator || onOpenAffordability) && (
-        <div className="grid grid-cols-2 gap-2">
-          {onOpenCalculator && (
-            <button
-              type="button"
-              onClick={() => {
-                void triggerHaptic("light");
-                onOpenCalculator();
-              }}
-              className="flex items-center gap-2.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
-            >
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
-                <Icon name="calculate" size={17} />
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold text-foreground">
-                  {t(lang, "tools.calculator")}
-                </p>
-                <p className="truncate text-[10px] text-muted">Tax, split &amp; %</p>
-              </div>
-            </button>
-          )}
-          {onOpenAffordability && (
-            <button
-              type="button"
-              onClick={() => {
-                void triggerHaptic("light");
-                onOpenAffordability();
-              }}
-              className="flex items-center gap-2.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
-            >
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-warning/12 text-warning">
-                <Icon name="shopping_bag" size={17} />
-              </div>
-              <div className="min-w-0">
-                <p className="truncate text-xs font-semibold text-foreground">
-                  {t(lang, "tools.affordCheck")}
-                </p>
-                <p className="truncate text-[10px] text-muted">Safe/day preview</p>
-              </div>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* 4 Payment Method Account Groups */}
-      <WalletGroupsGrid
-        walletStats={summary.walletStats}
-        lowBalanceThreshold={lowThresh}
-        includeEwalletInLowAlerts={includeEwalletAlerts}
-        compact={compact}
-        masked={masked}
-        language={lang}
-        onManageWallets={onManageWallets}
-        onNotify={onNotify}
-      />
-
-      {/* Compact Collapsible Alerts & Warnings Bar */}
-      {cycleOffset === 0 && (lowBalanceWallets.length > 0 || highUsageBuckets.length > 0) && (() => {
-        const totalAlerts = lowBalanceWallets.length + highUsageBuckets.length;
-        const topSummary =
-          highUsageBuckets.length > 0
-            ? `${highUsageBuckets[0].bucket.name} (${Math.round(highUsageBuckets[0].spentPct)}%)`
-            : `${lowBalanceWallets[0].wallet.name} (${formatIDR(lowBalanceWallets[0].balance, {
-                compact: true,
-                masked,
-              })})`;
-
-        return (
-          <Card className="overflow-hidden border-warning/35 bg-warning/8 p-0 text-xs">
-            <button
-              type="button"
-              onClick={() => {
-                void triggerHaptic("light");
-                setAlertsExpanded((v) => !v);
-              }}
-              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left cursor-pointer"
-            >
-              <div className="flex min-w-0 items-center gap-2">
-                <Icon
-                  name="notifications_active"
-                  size={15}
-                  className="shrink-0 text-warning"
-                />
-                <span className="truncate font-semibold text-foreground">
-                  {topSummary}
-                </span>
-                {totalAlerts > 1 && (
-                  <span className="shrink-0 rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-bold text-warning tabular-nums">
-                    +{totalAlerts - 1}
-                  </span>
-                )}
-              </div>
-              <Icon
-                name={alertsExpanded ? "expand_less" : "expand_more"}
-                size={18}
-                className="shrink-0 text-muted"
-              />
-            </button>
-
-            {alertsExpanded && (
-              <div className="space-y-1.5 border-t border-warning/20 px-3.5 py-2.5 text-foreground">
-                {highUsageBuckets.map((stat) => (
-                  <button
-                    key={stat.bucket.id}
-                    type="button"
-                    onClick={() => setSelectedBucketId(stat.bucket.id)}
-                    className="flex w-full items-center justify-between gap-2 text-left tabular-nums hover:opacity-80 cursor-pointer"
-                  >
-                    <span className="truncate">
-                      {stat.bucket.name} {t(lang, "alerts.bucketNearCap")}
-                    </span>
-                    <span
-                      className={cn(
-                        "shrink-0 font-semibold",
-                        stat.spentPct >= 100 ? "text-danger" : "text-warning"
-                      )}
-                    >
-                      {Math.round(stat.spentPct)}%
-                    </span>
-                  </button>
-                ))}
-                {lowBalanceWallets.map(({ wallet, balance }) => (
-                  <p
-                    key={wallet.id}
-                    className="flex items-center justify-between gap-2 tabular-nums"
-                  >
-                    <span className="truncate">
-                      {wallet.name} {t(lang, "alerts.below")}{" "}
-                      {formatIDR(lowThresh, { compact: true, masked })}
-                    </span>
-                    <span className="shrink-0 font-semibold text-warning">
-                      {formatIDR(balance, { compact, masked })}
-                    </span>
-                  </p>
-                ))}
-              </div>
-            )}
-          </Card>
-        );
-      })()}
+      </div>
 
       {/* Stacked Allocation Ratio Bar */}
-      <Card tone="low" className="space-y-3 p-4">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-            {t(lang, "home.percentageSplit")}
-          </span>
-          <button
-            type="button"
-            onClick={() => onNavigateTab("buckets")}
-            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:opacity-80 cursor-pointer"
-          >
-            <span>{t(lang, "home.adjust")}</span>
-            <Icon name="tune" size={14} />
-          </button>
-        </div>
+      <div className="order-6">
+        <Card tone="low" className="space-y-3 p-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+              {t(lang, "home.percentageSplit")}
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigateTab("buckets")}
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:opacity-80 cursor-pointer"
+            >
+              <span>{t(lang, "home.adjust")}</span>
+              <Icon name="tune" size={14} />
+            </button>
+          </div>
 
-        <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-high gap-0.5">
-          {summary.bucketStats.map((stat) => {
-            const token = BUCKET_COLOR_TOKENS[stat.bucket.color];
-            return (
-              <div
-                key={stat.bucket.id}
-                style={{ width: `${Math.max(0, stat.bucket.percentage)}%` }}
-                className={cn("h-full first:rounded-l-full last:rounded-r-full", token.bgSolid)}
-              />
-            );
-          })}
-        </div>
+          <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-high gap-0.5">
+            {summary.bucketStats.map((stat) => {
+              const token = BUCKET_COLOR_TOKENS[stat.bucket.color];
+              return (
+                <div
+                  key={stat.bucket.id}
+                  style={{ width: `${Math.max(0, stat.bucket.percentage)}%` }}
+                  className={cn("h-full first:rounded-l-full last:rounded-r-full", token.bgSolid)}
+                />
+              );
+            })}
+          </div>
 
-        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-          {summary.bucketStats.map((stat) => {
-            const token = BUCKET_COLOR_TOKENS[stat.bucket.color];
-            return (
-              <div key={stat.bucket.id} className="flex items-center gap-1.5 text-xs">
-                <span className={cn("size-2 rounded-full", token.bgSolid)} />
-                <span className="text-muted">{stat.bucket.name}</span>
-                <span className="font-semibold text-foreground tabular-nums">
-                  {stat.bucket.percentage}%
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            {summary.bucketStats.map((stat) => {
+              const token = BUCKET_COLOR_TOKENS[stat.bucket.color];
+              return (
+                <div key={stat.bucket.id} className="flex items-center gap-1.5 text-xs">
+                  <span className={cn("size-2 rounded-full", token.bgSolid)} />
+                  <span className="text-muted">{stat.bucket.name}</span>
+                  <span className="font-semibold text-foreground tabular-nums">
+                    {stat.bucket.percentage}%
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      </div>
 
       {/* Bucket Cards */}
-      <section className="space-y-2.5">
+      <section className="order-7 space-y-2.5">
         <div className="flex items-center justify-between px-1">
           <div className="flex items-center gap-2">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -850,7 +731,7 @@ export function DashboardView({
           </button>
         </div>
 
-        <div className="space-y-2.5">
+        <div className="space-y-2.5 lg:grid lg:grid-cols-2 lg:gap-3 lg:space-y-0">
           {summary.bucketStats.map((stat) => {
             const token = BUCKET_COLOR_TOKENS[stat.bucket.color];
             const fillHex = token.hex;
@@ -979,6 +860,157 @@ export function DashboardView({
           })}
         </div>
       </section>
+      </div>
+      {/* End Left Primary Column */}
+
+      {/* Right Secondary Column (Desktop) */}
+      <div className="contents lg:col-span-5 lg:flex lg:flex-col lg:gap-5">
+        {/* Quick Tools: Money Calculator & Can I Afford It? */}
+        {(onOpenCalculator || onOpenAffordability) && (
+          <div className="order-3 grid grid-cols-2 gap-2">
+            {onOpenCalculator && (
+              <button
+                type="button"
+                onClick={() => {
+                  void triggerHaptic("light");
+                  onOpenCalculator();
+                }}
+                className="flex items-center gap-2.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
+              >
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+                  <Icon name="calculate" size={17} />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-foreground">
+                    {t(lang, "tools.calculator")}
+                  </p>
+                  <p className="truncate text-[10px] text-muted">Tax, split &amp; %</p>
+                </div>
+              </button>
+            )}
+            {onOpenAffordability && (
+              <button
+                type="button"
+                onClick={() => {
+                  void triggerHaptic("light");
+                  onOpenAffordability();
+                }}
+                className="flex items-center gap-2.5 rounded-2xl border border-border bg-surface px-3.5 py-2.5 text-left transition-transform duration-150 active:scale-[0.98] cursor-pointer"
+              >
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-warning/12 text-warning">
+                  <Icon name="shopping_bag" size={17} />
+                </div>
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-semibold text-foreground">
+                    {t(lang, "tools.affordCheck")}
+                  </p>
+                  <p className="truncate text-[10px] text-muted">Safe/day preview</p>
+                </div>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* 4 Payment Method Account Groups */}
+        <div className="order-4">
+          <WalletGroupsGrid
+            walletStats={summary.walletStats}
+            lowBalanceThreshold={lowThresh}
+            includeEwalletInLowAlerts={includeEwalletAlerts}
+            compact={compact}
+            masked={masked}
+            language={lang}
+            onManageWallets={onManageWallets}
+            onNotify={onNotify}
+          />
+        </div>
+
+        {/* Compact Collapsible Alerts & Warnings Bar */}
+        {cycleOffset === 0 && (lowBalanceWallets.length > 0 || highUsageBuckets.length > 0) && (() => {
+          const totalAlerts = lowBalanceWallets.length + highUsageBuckets.length;
+          const topSummary =
+            highUsageBuckets.length > 0
+              ? `${highUsageBuckets[0].bucket.name} (${Math.round(highUsageBuckets[0].spentPct)}%)`
+              : `${lowBalanceWallets[0].wallet.name} (${formatIDR(lowBalanceWallets[0].balance, {
+                  compact: true,
+                  masked,
+                })})`;
+
+          return (
+            <div className="order-5">
+              <Card className="overflow-hidden border-warning/35 bg-warning/8 p-0 text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void triggerHaptic("light");
+                    setAlertsExpanded((v) => !v);
+                  }}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left cursor-pointer"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Icon
+                      name="notifications_active"
+                      size={15}
+                      className="shrink-0 text-warning"
+                    />
+                    <span className="truncate font-semibold text-foreground">
+                      {topSummary}
+                    </span>
+                    {totalAlerts > 1 && (
+                      <span className="shrink-0 rounded-full bg-warning/20 px-1.5 py-0.5 text-[10px] font-bold text-warning tabular-nums">
+                        +{totalAlerts - 1}
+                      </span>
+                    )}
+                  </div>
+                  <Icon
+                    name={alertsExpanded ? "expand_less" : "expand_more"}
+                    size={18}
+                    className="shrink-0 text-muted"
+                  />
+                </button>
+
+                {alertsExpanded && (
+                  <div className="space-y-1.5 border-t border-warning/20 px-3.5 py-2.5 text-foreground">
+                    {highUsageBuckets.map((stat) => (
+                      <button
+                        key={stat.bucket.id}
+                        type="button"
+                        onClick={() => setSelectedBucketId(stat.bucket.id)}
+                        className="flex w-full items-center justify-between gap-2 text-left tabular-nums hover:opacity-80 cursor-pointer"
+                      >
+                        <span className="truncate">
+                          {stat.bucket.name} {t(lang, "alerts.bucketNearCap")}
+                        </span>
+                        <span
+                          className={cn(
+                            "shrink-0 font-semibold",
+                            stat.spentPct >= 100 ? "text-danger" : "text-warning"
+                          )}
+                        >
+                          {Math.round(stat.spentPct)}%
+                        </span>
+                      </button>
+                    ))}
+                    {lowBalanceWallets.map(({ wallet, balance }) => (
+                      <p
+                        key={wallet.id}
+                        className="flex items-center justify-between gap-2 tabular-nums"
+                      >
+                        <span className="truncate">
+                          {wallet.name} {t(lang, "alerts.below")}{" "}
+                          {formatIDR(lowThresh, { compact: true, masked })}
+                        </span>
+                        <span className="shrink-0 font-semibold text-warning">
+                          {formatIDR(balance, { compact, masked })}
+                        </span>
+                      </p>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </div>
+          );
+        })()}
 
       {/* Smart Spend Callout Highlight */}
       {smartCallouts.length > 0 && (
@@ -994,7 +1026,7 @@ export function DashboardView({
             }
           }}
           className={cn(
-            "flex w-full items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer",
+            "order-8 flex w-full items-center justify-between gap-2.5 rounded-2xl border px-3.5 py-2.5 text-left transition-colors cursor-pointer",
             smartCallouts[0].tone === "danger"
               ? "border-danger/30 bg-danger/10"
               : smartCallouts[0].tone === "warning"
@@ -1033,7 +1065,7 @@ export function DashboardView({
       )}
 
       {/* Recent Activity */}
-      <section className="space-y-2">
+      <section className="order-9 space-y-2">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
             {t(lang, "home.recentActivity")}
@@ -1075,6 +1107,10 @@ export function DashboardView({
           )}
         </Card>
       </section>
+      </div>
+      {/* End Right Secondary Column */}
+      </div>
+      {/* End Main Responsive 2-Column Desktop Canvas */}
 
       {/* Bucket Detail Sheet */}
       <Sheet

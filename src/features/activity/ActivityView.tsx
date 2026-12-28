@@ -285,22 +285,25 @@ export function ActivityView({
   };
 
   return (
-    <div className="space-y-4 pb-4">
-      <header className="flex items-center justify-between gap-2 pt-1">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-foreground">
-            {t(lang, "activity.title")}
-          </h1>
-          <p className="text-xs text-muted">{t(lang, "activity.subtitle")}</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <PageHelpButton page="activity" />
-          <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
-        </div>
-      </header>
+    <div className="space-y-4 pb-4 lg:space-y-5">
+      <div className="space-y-3 lg:flex lg:items-end lg:justify-between lg:gap-4 lg:space-y-0 lg:border-b lg:border-border/60 lg:pb-4">
+        <header className="flex items-center justify-between gap-2 pt-1 lg:pt-0">
+          <div>
+            <h1 className="text-xl font-bold tracking-tight text-foreground lg:text-2xl">
+              {t(lang, "activity.title")}
+            </h1>
+            <p className="text-xs text-muted">{t(lang, "activity.subtitle")}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <PageHelpButton page="activity" />
+            <div className="lg:hidden">
+              <HeaderSettingsButton onClick={onOpenSettings} language={lang} />
+            </div>
+          </div>
+        </header>
 
-      {/* Net Liquid Balance Strip */}
-      <Card className="flex items-center justify-between gap-2 px-4 py-3 text-xs tabular-nums">
+        {/* Net Liquid Balance Strip */}
+        <Card className="flex items-center justify-between gap-4 px-4 py-3 text-xs tabular-nums lg:min-w-[280px]">
         <div className="min-w-0">
           <p className="font-semibold text-foreground">{t(lang, "insights.netLiquid")}</p>
           <p className="truncate text-[11px] text-muted">
@@ -318,12 +321,14 @@ export function ActivityView({
           {formatIDR(netLiquid.netLiquid, { compact, masked })}
         </p>
       </Card>
+      </div>
 
       {/* 4 Payment Method Account Groups */}
       <WalletGroupsGrid
         walletStats={summary.walletStats}
         lowBalanceThreshold={lowThresh}
         includeEwalletInLowAlerts={settings.lowBalanceIncludeEwallet ?? false}
+        desktopFourCols
         compact={compact}
         masked={masked}
         language={lang}
@@ -373,9 +378,9 @@ export function ActivityView({
         </div>
       )}
 
-      {/* Search & Origin-Aware Category Mini Pop-Up Filters */}
-      <div className="space-y-2.5">
-        <div className="flex items-center gap-2 rounded-2xl border border-border bg-surface px-3.5 py-2.5 focus-within:border-primary">
+      {/* Search & Notion-Style Database Filter Toolbar */}
+      <div className="space-y-2.5 lg:flex lg:items-center lg:justify-between lg:gap-3 lg:space-y-0 lg:border-b lg:border-border/60 lg:pb-3">
+        <div className="flex items-center gap-2 rounded-2xl border border-border bg-surface px-3.5 py-2.5 focus-within:border-primary lg:w-full lg:max-w-xs lg:rounded-xl lg:py-2">
           <Icon name="search" size={18} className="text-muted" />
           <input
             type="search"
@@ -547,7 +552,7 @@ export function ActivityView({
                 onClick={() => setOpenFilterMenu(null)}
                 className="fixed inset-0 z-30"
               />
-              <div className="animate-pop-origin absolute left-0 right-0 top-full z-40 mt-2 rounded-2xl border border-border bg-surface p-2 shadow-xl">
+              <div className="animate-pop-origin absolute left-0 right-0 top-full z-40 mt-2 rounded-2xl border border-border bg-surface p-2 shadow-xl lg:left-auto lg:w-72">
                 {openFilterMenu === "type" && (
                   <div className="space-y-1">
                     {typeOptions.map((opt) => {
@@ -790,7 +795,7 @@ export function ActivityView({
           </p>
         </Card>
       ) : hasReceiptOnly && receiptViewMode === "gallery" ? (
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
           {filtered.map((tx) => (
             <button
               key={tx.id}
@@ -830,7 +835,7 @@ export function ActivityView({
                   {group.label}
                 </h2>
                 {swipeEnabled && (
-                  <span className="text-[10px] text-muted">
+                  <span className="text-[10px] text-muted lg:hidden">
                     {t(lang, "activity.swipeHint")}
                   </span>
                 )}
