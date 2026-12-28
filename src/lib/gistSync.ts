@@ -128,10 +128,25 @@ export async function pushBackupToGist(
   };
 }
 
+export function shouldPullRemoteGist(
+  remoteUpdatedAtMs: number,
+  localLastSyncedAt?: number,
+  skewToleranceMs = 3000
+): boolean {
+  if (!Number.isFinite(remoteUpdatedAtMs) || remoteUpdatedAtMs <= 0) {
+    return false;
+  }
+  const localTs =
+    typeof localLastSyncedAt === "number" && Number.isFinite(localLastSyncedAt)
+      ? localLastSyncedAt
+      : 0;
+  return remoteUpdatedAtMs > localTs + skewToleranceMs;
+}
+
 export async function pullBackupFromGist(
   opts: { token: string; gistId: string },
   fetchImpl: FetchFn = fetch
-): Promise<{ payloadJson: string; updatedAt: string }> {
+): Promise<{ payloadJson: string; updatedAt: string; updatedAtMs: number }> {
   const res = await fetchImpl(
     `${GIST_API_BASE}/gists/${encodeURIComponent(opts.gistId)}`,
     {
@@ -166,8 +181,10 @@ export async function pullBackupFromGist(
     throw new Error("Backup Gist file is empty");
   }
 
+  const parsedMs = Date.parse(record.updated_at);
   return {
     payloadJson,
     updatedAt: record.updated_at,
+    updatedAtMs: Number.isFinite(parsedMs) ? parsedMs : Date.now(),
   };
 }

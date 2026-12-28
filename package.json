@@ -1,7 +1,7 @@
 {
   "name": "alokasi",
   "private": true,
-  "version": "0.1.9",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -12,7 +12,10 @@
     "cap:add:android": "npx cap add android",
     "cap:configure:android": "node scripts/configure-android.mjs",
     "cap:sync": "npm run build && npx cap sync android && node scripts/configure-android.mjs",
-    "cap:open:android": "npx cap open android"
+    "cap:open:android": "npx cap open android",
+    "desktop:icon": "node scripts/generate-desktop-icon.mjs && npx @tauri-apps/cli@^2 icon src-tauri/icons/app-icon.png",
+    "tauri:dev": "npx @tauri-apps/cli@^2 dev",
+    "tauri:build": "npx @tauri-apps/cli@^2 build"
   },
   "dependencies": {
     "@capacitor-community/speech-recognition": "^7.0.0",

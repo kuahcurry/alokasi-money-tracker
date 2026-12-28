@@ -7,3 +7,6 @@ dist-ssr
 !.env.example
 .DS_Store
 coverage
+src-tauri/target
+src-tauri/gen
+src-tauri/icons

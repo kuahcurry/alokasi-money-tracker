@@ -1,0 +1,91 @@
+name: Build Windows Desktop (.exe)
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust cargo builds
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Compute app version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            APP_VER="${GITHUB_REF_NAME#v}"
+          else
+            APP_VER=$(node -p "require('./package.json').version")
+          fi
+          echo "version=${APP_VER}" >> $GITHUB_OUTPUT
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync Tauri version with package.json
+        shell: node {0}
+        run: |
+          const fs = require("node:fs");
+          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+          const confPath = "src-tauri/tauri.conf.json";
+          const conf = JSON.parse(fs.readFileSync(confPath, "utf8"));
+          conf.version = pkg.version;
+          fs.writeFileSync(confPath, JSON.stringify(conf, null, 2) + "\n", "utf8");
+
+      - name: Generate Windows app icons
+        run: |
+          node scripts/generate-desktop-icon.mjs
+          npx --yes @tauri-apps/cli@2 icon src-tauri/icons/app-icon.png
+
+      - name: Build Tauri v2 Windows NSIS installer (.exe)
+        env:
+          VITE_APP_VERSION: ${{ steps.ver.outputs.version }}
+          VITE_GITHUB_REPO: ${{ github.repository }}
+          VITE_CAPACITOR_BUILD: "true"
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+
+      - name: Package Windows installer output
+        id: pkg
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          if (-not $exe) { throw "NSIS installer .exe not found!" }
+          $outFile = "Alokasi-v${{ steps.ver.outputs.version }}-windows-setup.exe"
+          Copy-Item $exe.FullName $outFile
+          "exe_file=$outFile" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.pkg.outputs.exe_file }}
+          path: ${{ steps.pkg.outputs.exe_file }}
+
+      - name: Attach Windows installer to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Alokasi v${{ steps.ver.outputs.version }}
+          generate_release_notes: true
+          files: ${{ steps.pkg.outputs.exe_file }}

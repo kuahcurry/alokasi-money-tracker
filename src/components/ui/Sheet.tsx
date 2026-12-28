@@ -463,7 +463,7 @@ export function Sheet({
         aria-describedby={descId}
         data-state="open"
         className={cn(
-          "sheet-content glass-sheet fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-[28px] text-foreground outline-none will-change-transform",
+          "sheet-content glass-sheet fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[92dvh] w-full max-w-md flex-col rounded-t-[28px] text-foreground outline-none will-change-transform lg:bottom-auto lg:top-1/2 lg:max-h-[86dvh] lg:max-w-lg lg:-translate-y-1/2 lg:rounded-[28px] lg:border lg:border-border",
           className
         )}
       >

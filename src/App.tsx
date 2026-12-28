@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { App as CapApp } from "@capacitor/app";
 import { Capacitor } from "@capacitor/core";
 import { WhatsNewSheet } from "@/components/WhatsNewSheet";
+import { AlokasiLogo } from "@/components/ui/AlokasiLogo";
 import { CelebrationBurst } from "@/components/ui/CelebrationBurst";
 import { ElasticScrollContainer } from "@/components/ui/ElasticScrollContainer";
 import { Icon } from "@/components/ui/Icon";
@@ -21,7 +22,12 @@ import { AffordabilitySheet } from "@/features/tools/AffordabilitySheet";
 import { CalculatorSheet } from "@/features/tools/CalculatorSheet";
 import { useAlokasiData } from "@/hooks/useAlokasiData";
 import { computeCycleSummary } from "@/lib/allocator";
-import { runGistAutoSyncNow } from "@/lib/autoSync";
+import {
+  pullLatestFromGistIfNewer,
+  runGistAutoSyncNow,
+  subscribeSyncStatus,
+  type SyncStatusState,
+} from "@/lib/autoSync";
 import { getCycleWindow } from "@/lib/cycle";
 import { fetchLiveFxRates, isFxStale } from "@/lib/fx";
 import { setFeedbackPrefs, triggerHaptic } from "@/lib/haptics";
@@ -128,6 +134,7 @@ export default function App() {
   const [locked, setLocked] = useState(false);
   const [availableUpdate, setAvailableUpdate] = useState<ApkUpdateInfo | null>(null);
   const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatusState>("idle");
   const scrollShellRef = useRef<HTMLDivElement | null>(null);
   const initialLockCheckedRef = useRef(false);
   const hiddenAtRef = useRef<number | null>(null);
@@ -170,9 +177,62 @@ export default function App() {
   }, [settings?.hapticsEnabled, settings?.soundEffects, settings]);
 
   useEffect(() => {
+    return subscribeSyncStatus(setSyncStatus);
+  }, []);
+
+  useEffect(() => {
     if (!ready) return;
-    void runGistAutoSyncNow();
+    void runGistAutoSyncNow(false, "two_way");
+
+    const onWindowFocus = () => {
+      void pullLatestFromGistIfNewer(false);
+    };
+    window.addEventListener("focus", onWindowFocus);
+    return () => window.removeEventListener("focus", onWindowFocus);
   }, [ready]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openQuickAdd({ tab: "expense" });
+        return;
+      }
+
+      if (isTyping || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+
+      const key = e.key.toLowerCase();
+      if (key === "n") {
+        e.preventDefault();
+        openQuickAdd({ tab: "expense" });
+      } else if (key === "1") {
+        navigateTab("home");
+      } else if (key === "2") {
+        navigateTab("activity");
+      } else if (key === "3") {
+        navigateTab("insights");
+      } else if (key === "4") {
+        navigateTab("plan");
+      } else if (key === "5") {
+        navigateTab("buckets");
+      } else if (key === "6") {
+        navigateTab("settings");
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (
@@ -503,12 +563,151 @@ export default function App() {
   const activePrimaryIndex = DOCK_SLOT_INDEX[activeTab];
 
   return (
-    <div className="relative mx-auto h-dvh w-full max-w-md overflow-hidden bg-canvas text-foreground">
+    <div className="relative mx-auto h-dvh w-full max-w-md overflow-hidden bg-canvas text-foreground lg:max-w-none lg:flex lg:flex-row">
+      {/* Desktop Left Sidebar Navigation */}
+      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:justify-between lg:border-r lg:border-border lg:bg-surface-low lg:p-4">
+        <div className="space-y-5">
+          <div className="flex items-center gap-2.5 px-2 pt-1">
+            <AlokasiLogo size={34} />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold tracking-tight text-foreground">
+                Alokasi
+              </p>
+              <p className="text-[11px] text-muted tabular-nums">
+                v{APP_VERSION} · Desktop
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              void triggerHaptic("medium");
+              openQuickAdd({ tab: "expense" });
+            }}
+            className="flex w-full items-center justify-between rounded-2xl bg-primary px-4 py-2.5 text-sm font-semibold text-on-primary shadow-sm transition-opacity hover:opacity-95 active:scale-[0.99] cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Icon name="add" size={19} />
+              <span>{t(settings.language, "quickAdd.title")}</span>
+            </span>
+            <kbd className="rounded-md bg-black/15 px-1.5 py-0.5 text-[10px] font-bold">
+              N
+            </kbd>
+          </button>
+
+          <nav aria-label="Desktop navigation" className="space-y-1">
+            {(
+              [
+                { id: "home", labelKey: "nav.home", icon: "home", shortcut: "1" },
+                { id: "activity", labelKey: "nav.activity", icon: "receipt_long", shortcut: "2" },
+                { id: "insights", labelKey: "nav.insights", icon: "insights", shortcut: "3" },
+                { id: "plan", labelKey: "nav.plan", icon: "flag", shortcut: "4" },
+                { id: "buckets", labelKey: "nav.buckets", icon: "pie_chart", shortcut: "5" },
+                { id: "settings", labelKey: "nav.settings", icon: "settings", shortcut: "6" },
+              ] as const
+            ).map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => navigateTab(item.id)}
+                  className={cn(
+                    "flex w-full items-center justify-between rounded-2xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer",
+                    active
+                      ? "bg-primary/15 text-primary font-semibold"
+                      : "text-muted hover:bg-surface-high hover:text-foreground"
+                  )}
+                >
+                  <span className="inline-flex items-center gap-3">
+                    <Icon name={item.icon} size={20} filled={active} />
+                    <span>{t(settings.language, item.labelKey)}</span>
+                    {item.id === "plan" && showPlanBadge && (
+                      <span className="size-1.5 rounded-full bg-warning" />
+                    )}
+                  </span>
+                  <span className="text-[10px] text-muted/70 tabular-nums">
+                    {item.shortcut}
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="space-y-2 border-t border-border pt-3">
+          {settings.githubGistToken ? (
+            <button
+              type="button"
+              disabled={syncStatus === "syncing"}
+              onClick={async () => {
+                const ok = await runGistAutoSyncNow(true, "two_way");
+                setToast(
+                  ok
+                    ? settings.language === "id"
+                      ? "Sinkronisasi cloud selesai"
+                      : "Cloud sync completed"
+                    : settings.language === "id"
+                      ? "Gagal sinkronisasi cloud"
+                      : "Cloud sync failed"
+                );
+              }}
+              className="flex w-full items-center justify-between rounded-2xl border border-border bg-surface px-3 py-2 text-xs transition-colors hover:bg-surface-high disabled:opacity-60 cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                <Icon
+                  name={syncStatus === "syncing" ? "sync" : "cloud_done"}
+                  size={16}
+                  className={cn(
+                    syncStatus === "syncing"
+                      ? "animate-spin text-primary"
+                      : syncStatus === "error"
+                        ? "text-danger"
+                        : "text-primary"
+                  )}
+                />
+                <span>
+                  {syncStatus === "syncing"
+                    ? settings.language === "id"
+                      ? "Menyinkronkan..."
+                      : "Syncing..."
+                    : settings.language === "id"
+                      ? "Sync 2-Arah"
+                      : "2-Way Sync"}
+                </span>
+              </span>
+              <span className="text-[10px] text-muted tabular-nums">
+                {settings.lastGistSyncedAt
+                  ? new Date(settings.lastGistSyncedAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })
+                  : "Now"}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigateTab("settings")}
+              className="flex w-full items-center gap-2 rounded-2xl border border-dashed border-border bg-surface px-3 py-2 text-xs font-medium text-muted hover:border-primary/40 hover:text-foreground cursor-pointer"
+            >
+              <Icon name="cloud_off" size={16} />
+              <span>
+                {settings.language === "id"
+                  ? "Hubungkan Sync HP"
+                  : "Connect Mobile Sync"}
+              </span>
+            </button>
+          )}
+        </div>
+      </aside>
+
       <ElasticScrollContainer
         scrollRef={scrollShellRef}
-        className="app-scroll-shell"
+        className="app-scroll-shell flex-1 min-w-0"
       >
-        <main className="safe-top-pad px-4 pb-36">
+        <main className="safe-top-pad mx-auto w-full max-w-md px-4 pb-36 lg:max-w-3xl lg:px-8 lg:pt-6 lg:pb-12">
           {availableUpdate?.hasUpdate &&
             !updateBannerDismissed &&
             activeTab !== "settings" && (
@@ -688,10 +887,10 @@ export default function App() {
         </div>
       )}
 
-      {/* M3 Floating Glassmorphism Dock with Center + Quick Log */}
+      {/* M3 Floating Glassmorphism Dock with Center + Quick Log (Mobile) */}
       <nav
         aria-label="Primary navigation"
-        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-[calc(28rem-1.5rem)] rounded-[28px] glass-dock px-1.5 py-1.5"
+        className="fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 mx-auto max-w-[calc(28rem-1.5rem)] rounded-[28px] glass-dock px-1.5 py-1.5 lg:hidden"
       >
         <div className="relative grid grid-cols-5 items-center px-2 py-1">
           {activePrimaryIndex >= 0 && (
