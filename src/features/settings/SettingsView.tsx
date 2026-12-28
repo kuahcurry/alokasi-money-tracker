@@ -38,6 +38,12 @@ import type {
 } from "@/db/types";
 import type { WalletStat } from "@/lib/allocator";
 import { formatIDR, parseIDRInput } from "@/lib/currency";
+import {
+  desktopQuitApp,
+  downloadAndInstallDesktopUpdate,
+  isDesktopUI,
+  isTauriDesktop,
+} from "@/lib/desktop";
 import { fetchLiveFxRates } from "@/lib/fx";
 import {
   findAlokasiGist,
@@ -72,6 +78,7 @@ import {
   downloadAndInstallApk,
   getInstalledAppVersion,
   getNativeBuildInfo,
+  isAllowedUpdateUrl,
   shareBackupToGoogleDrive,
   type ApkDownloadProgress,
   type ApkUpdateInfo,
@@ -135,6 +142,8 @@ export function SettingsView({
   onNotify,
 }: SettingsViewProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const isDesktop = isDesktopUI();
+  const inTauri = isTauriDesktop();
 
   const [allowanceSheetOpen, setAllowanceSheetOpen] = useState(false);
   const [allowanceDraft, setAllowanceDraft] = useState(String(settings.monthlyAllowance));
@@ -338,16 +347,39 @@ export function SettingsView({
         const existing = await findAlokasiGist(token);
         resolvedGistId = existing?.gistId;
       }
-      await updateSettings({
-        githubGistToken: token,
-        githubUsername: username,
-        githubGistId: resolvedGistId,
-      });
-      onNotify(
-        resolvedGistId
-          ? `Connected @${username} (existing backup found)`
-          : `Connected @${username} — tap Push to create secret Gist`
-      );
+
+      if (resolvedGistId) {
+        const pulled = await pullBackupFromGist({ token, gistId: resolvedGistId });
+        const preservedCreds = {
+          githubGistToken: token,
+          githubGistId: resolvedGistId,
+          githubUsername: username,
+          autoSyncGist: true,
+          lastGistSyncedAt: Math.max(Date.now(), pulled.updatedAtMs),
+          geminiApiKey: settings.geminiApiKey,
+          supabaseUrl: settings.supabaseUrl,
+          supabaseAnonKey: settings.supabaseAnonKey,
+          supabaseEmail: settings.supabaseEmail,
+          supabaseUserId: settings.supabaseUserId,
+          supabaseAccessToken: settings.supabaseAccessToken,
+          supabaseRefreshToken: settings.supabaseRefreshToken,
+          lastSyncedAt: settings.lastSyncedAt,
+          desktopCustomTitlebar: settings.desktopCustomTitlebar,
+          desktopMinimizeToTray: settings.desktopMinimizeToTray,
+          desktopAlwaysOnTop: settings.desktopAlwaysOnTop,
+          desktopStartSidebarCollapsed: settings.desktopStartSidebarCollapsed,
+        };
+        await importFullBackupJSON(pulled.payloadJson);
+        await updateSettings(preservedCreds);
+        onNotify(`Connected @${username} & synced your mobile data!`);
+      } else {
+        await updateSettings({
+          githubGistToken: token,
+          githubUsername: username,
+          autoSyncGist: true,
+        });
+        onNotify(`Connected @${username} — tap Push to create secret Gist`);
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : "Failed to verify GitHub token");
     } finally {
@@ -388,7 +420,8 @@ export function SettingsView({
         githubGistToken: token,
         githubGistId: gistId,
         githubUsername: settings.githubUsername,
-        lastGistSyncedAt: Date.now(),
+        autoSyncGist: settings.autoSyncGist ?? true,
+        lastGistSyncedAt: Math.max(Date.now(), pulled.updatedAtMs),
         geminiApiKey: settings.geminiApiKey,
         supabaseUrl: settings.supabaseUrl,
         supabaseAnonKey: settings.supabaseAnonKey,
@@ -397,6 +430,10 @@ export function SettingsView({
         supabaseAccessToken: settings.supabaseAccessToken,
         supabaseRefreshToken: settings.supabaseRefreshToken,
         lastSyncedAt: settings.lastSyncedAt,
+        desktopCustomTitlebar: settings.desktopCustomTitlebar,
+        desktopMinimizeToTray: settings.desktopMinimizeToTray,
+        desktopAlwaysOnTop: settings.desktopAlwaysOnTop,
+        desktopStartSidebarCollapsed: settings.desktopStartSidebarCollapsed,
       };
       await importFullBackupJSON(pulled.payloadJson);
       await updateSettings(preservedCreds);
@@ -832,6 +869,27 @@ export function SettingsView({
     }
   };
 
+  const handleInstallDesktopUpdate = async () => {
+    const exeUrl = updateInfo?.windowsExeUrl;
+    if (!exeUrl || !isAllowedUpdateUrl(exeUrl)) {
+      if (updateInfo?.releaseUrl) {
+        window.open(updateInfo.releaseUrl, "_blank", "noopener,noreferrer");
+      }
+      return;
+    }
+    setDownloadingUpdate(true);
+    try {
+      await downloadAndInstallDesktopUpdate(exeUrl);
+      onNotify("Launching Windows installer...");
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : "Could not download desktop update"
+      );
+    } finally {
+      setDownloadingUpdate(false);
+    }
+  };
+
   const handleReset = async () => {
     await resetAllData();
     setResetConfirmOpen(false);
@@ -1027,30 +1085,32 @@ export function SettingsView({
           <Icon name="chevron_right" size={18} className="text-muted" />
         </button>
 
-        <button
-          type="button"
-          onClick={() => {
-            setOcrEngineDraft(settings.ocrEngine ?? "offline");
-            setGeminiKeyDraft(settings.geminiApiKey ?? "");
-            setOcrSheetOpen(true);
-          }}
-          className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
-        >
-          <div className="flex items-center gap-3">
-            <Icon name="document_scanner" size={20} className="text-info" />
-            <div>
-              <p className="text-sm font-medium text-foreground">
-                {t(settings.language, "settings.ocrTitle")}
-              </p>
-              <p className="text-xs text-muted">
-                {(settings.ocrEngine ?? "offline") === "gemini" && settings.geminiApiKey
-                  ? "Gemini Vision + Offline fallback"
-                  : "On-device Offline (Tesseract.js)"}
-              </p>
+        {!isDesktop && (
+          <button
+            type="button"
+            onClick={() => {
+              setOcrEngineDraft(settings.ocrEngine ?? "offline");
+              setGeminiKeyDraft(settings.geminiApiKey ?? "");
+              setOcrSheetOpen(true);
+            }}
+            className="flex w-full items-center justify-between px-3.5 py-3 text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <Icon name="document_scanner" size={20} className="text-info" />
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  {t(settings.language, "settings.ocrTitle")}
+                </p>
+                <p className="text-xs text-muted">
+                  {(settings.ocrEngine ?? "offline") === "gemini" && settings.geminiApiKey
+                    ? "Gemini Vision + Offline fallback"
+                    : "On-device Offline (Tesseract.js)"}
+                </p>
+              </div>
             </div>
-          </div>
-          <Icon name="chevron_right" size={18} className="text-muted" />
-        </button>
+            <Icon name="chevron_right" size={18} className="text-muted" />
+          </button>
+        )}
 
         <button
           type="button"
@@ -1148,26 +1208,28 @@ export function SettingsView({
           </Switch.Root>
         </div>
 
-        <div className="flex items-center justify-between border-t border-border pt-3">
-          <div>
-            <p className="text-sm font-medium text-foreground">
-              {t(settings.language, "settings.haptics")}
-            </p>
-            <p className="text-xs text-muted">
-              {t(settings.language, "settings.hapticsDesc")}
-            </p>
+        {!isDesktop && (
+          <div className="flex items-center justify-between border-t border-border pt-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.haptics")}
+              </p>
+              <p className="text-xs text-muted">
+                {t(settings.language, "settings.hapticsDesc")}
+              </p>
+            </div>
+            <Switch.Root
+              checked={settings.hapticsEnabled ?? true}
+              onCheckedChange={(checked) => {
+                void updateSettings({ hapticsEnabled: checked });
+                if (checked) void triggerHaptic("light");
+              }}
+              className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            >
+              <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+            </Switch.Root>
           </div>
-          <Switch.Root
-            checked={settings.hapticsEnabled ?? true}
-            onCheckedChange={(checked) => {
-              void updateSettings({ hapticsEnabled: checked });
-              if (checked) void triggerHaptic("light");
-            }}
-            className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
-          >
-            <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
-          </Switch.Root>
-        </div>
+        )}
 
         <div className="flex items-center justify-between border-t border-border pt-3">
           <div>
@@ -1211,26 +1273,28 @@ export function SettingsView({
           </Switch.Root>
         </div>
 
-        <div className="flex items-center justify-between border-t border-border pt-3">
-          <div>
-            <p className="text-sm font-medium text-foreground">
-              {t(settings.language, "settings.swipeActions")}
-            </p>
-            <p className="text-xs text-muted">
-              {t(settings.language, "settings.swipeActionsDesc")}
-            </p>
+        {!isDesktop && (
+          <div className="flex items-center justify-between border-t border-border pt-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.swipeActions")}
+              </p>
+              <p className="text-xs text-muted">
+                {t(settings.language, "settings.swipeActionsDesc")}
+              </p>
+            </div>
+            <Switch.Root
+              checked={settings.swipeActionsEnabled ?? true}
+              onCheckedChange={(checked) => {
+                void updateSettings({ swipeActionsEnabled: checked });
+                void triggerHaptic("light");
+              }}
+              className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            >
+              <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+            </Switch.Root>
           </div>
-          <Switch.Root
-            checked={settings.swipeActionsEnabled ?? true}
-            onCheckedChange={(checked) => {
-              void updateSettings({ swipeActionsEnabled: checked });
-              void triggerHaptic("light");
-            }}
-            className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
-          >
-            <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
-          </Switch.Root>
-        </div>
+        )}
 
         <div className="flex items-center justify-between border-t border-border pt-3">
           <div>
@@ -1395,21 +1459,136 @@ export function SettingsView({
         </div>
       </Card>
 
+      {/* Desktop App Settings (Windows / Tauri & Wide Screens) */}
+      {isDesktop && (
+        <Card className="space-y-4 p-4">
+          <div className="flex items-center gap-2">
+            <Icon name="desktop_windows" size={17} className="text-primary" />
+            <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+              {t(settings.language, "settings.desktopTitle")}
+            </span>
+          </div>
+
+          {inTauri && (
+            <>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    {t(settings.language, "settings.customTitlebar")}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {t(settings.language, "settings.customTitlebarDesc")}
+                  </p>
+                </div>
+                <Switch.Root
+                  checked={settings.desktopCustomTitlebar ?? true}
+                  onCheckedChange={(checked) => {
+                    void updateSettings({ desktopCustomTitlebar: checked });
+                  }}
+                  className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+                >
+                  <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+                </Switch.Root>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-border pt-3">
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    {t(settings.language, "settings.minimizeToTray")}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {t(settings.language, "settings.minimizeToTrayDesc")}
+                  </p>
+                </div>
+                <Switch.Root
+                  checked={settings.desktopMinimizeToTray ?? true}
+                  onCheckedChange={(checked) => {
+                    void updateSettings({ desktopMinimizeToTray: checked });
+                  }}
+                  className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+                >
+                  <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+                </Switch.Root>
+              </div>
+
+              <div className="flex items-center justify-between border-t border-border pt-3">
+                <div>
+                  <p className="text-sm font-medium text-foreground">
+                    {t(settings.language, "settings.alwaysOnTop")}
+                  </p>
+                  <p className="text-xs text-muted">
+                    {t(settings.language, "settings.alwaysOnTopDesc")}
+                  </p>
+                </div>
+                <Switch.Root
+                  checked={settings.desktopAlwaysOnTop ?? false}
+                  onCheckedChange={(checked) => {
+                    void updateSettings({ desktopAlwaysOnTop: checked });
+                  }}
+                  className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+                >
+                  <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+                </Switch.Root>
+              </div>
+            </>
+          )}
+
+          <div
+            className={cn(
+              "flex items-center justify-between",
+              inTauri && "border-t border-border pt-3"
+            )}
+          >
+            <div>
+              <p className="text-sm font-medium text-foreground">
+                {t(settings.language, "settings.startSidebarCollapsed")}
+              </p>
+              <p className="text-xs text-muted">
+                {t(settings.language, "settings.startSidebarCollapsedDesc")}
+              </p>
+            </div>
+            <Switch.Root
+              checked={settings.desktopStartSidebarCollapsed ?? false}
+              onCheckedChange={(checked) => {
+                void updateSettings({ desktopStartSidebarCollapsed: checked });
+              }}
+              className="relative h-7 w-12 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+            >
+              <Switch.Thumb className="block size-5 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-6 data-[state=checked]:bg-on-primary" />
+            </Switch.Root>
+          </div>
+
+          {inTauri && (
+            <Button
+              variant="danger"
+              size="sm"
+              className="w-full"
+              onClick={() => void desktopQuitApp()}
+            >
+              <Icon name="power_settings_new" size={16} />
+              <span>{t(settings.language, "settings.quitDesktop")}</span>
+            </Button>
+          )}
+        </Card>
+      )}
+
       {/* Data & Backup */}
       <Card className="space-y-3 p-4">
         <span className="block text-xs font-semibold uppercase tracking-wider text-muted">
           {t(settings.language, "settings.dataBackup")}
         </span>
 
-        <Button
-          variant="primary"
-          size="sm"
-          className="w-full"
-          onClick={handleExportDriveBackup}
-        >
-          <Icon name="add_to_drive" size={16} />
-          <span>{t(settings.language, "settings.backupDrive")}</span>
-        </Button>
+        {!isDesktop && (
+          <Button
+            variant="primary"
+            size="sm"
+            className="w-full"
+            onClick={handleExportDriveBackup}
+          >
+            <Icon name="add_to_drive" size={16} />
+            <span>{t(settings.language, "settings.backupDrive")}</span>
+          </Button>
+        )}
 
         <div className="grid grid-cols-2 gap-2">
           <Button variant="tonal" size="sm" onClick={handleExportJSON}>
@@ -1460,16 +1639,18 @@ export function SettingsView({
         <div className="flex items-center justify-between">
           <div>
             <p className="text-sm font-semibold text-foreground">
-              Alokasi v{installedVersion}
+              {inTauri ? `Alokasi Desktop v${installedVersion}` : `Alokasi v${installedVersion}`}
             </p>
             <p className="text-xs text-muted">
-              {Capacitor.isNativePlatform()
-                ? nativeBuildInfo?.isDebugBuild
-                  ? "Android Debug APK (Dev Key)"
-                  : nativeBuildInfo
-                    ? "Android Release APK · Seamless updates"
-                    : "Android Native APK"
-                : "Web / PWA"}
+              {inTauri
+                ? "Windows Desktop · Built by KuahCurry"
+                : Capacitor.isNativePlatform()
+                  ? nativeBuildInfo?.isDebugBuild
+                    ? "Android Debug APK (Dev Key)"
+                    : nativeBuildInfo
+                      ? "Android Release APK · Seamless updates"
+                      : "Android Native APK"
+                  : "Web / PWA · Built by KuahCurry"}
             </p>
           </div>
           <Button
@@ -1497,7 +1678,47 @@ export function SettingsView({
           </div>
         )}
 
-        {updateInfo?.hasUpdate && updateInfo.apkUrl && (
+        {updateInfo?.hasUpdate && isDesktop && (
+          inTauri && updateInfo.windowsExeUrl ? (
+            <div className="space-y-2">
+              <Button
+                variant="primary"
+                className="w-full"
+                disabled={downloadingUpdate}
+                onClick={handleInstallDesktopUpdate}
+              >
+                <Icon name="download" size={16} />
+                <span>
+                  {downloadingUpdate
+                    ? `Downloading v${updateInfo.latestVersion}...`
+                    : `Download & Install Update (v${updateInfo.latestVersion})`}
+                </span>
+              </Button>
+              <a
+                href={updateInfo.releaseUrl || updateInfo.windowsExeUrl || undefined}
+                target="_blank"
+                rel="noreferrer"
+                className="block text-center text-[11px] font-medium text-muted underline-offset-2 hover:text-foreground hover:underline"
+              >
+                Or open release page in browser
+              </a>
+            </div>
+          ) : (
+            (updateInfo.releaseUrl || updateInfo.windowsExeUrl || updateInfo.apkUrl) && (
+              <a
+                href={updateInfo.releaseUrl || updateInfo.windowsExeUrl || updateInfo.apkUrl || undefined}
+                target="_blank"
+                rel="noreferrer"
+                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-4 py-2.5 text-xs font-semibold text-on-primary transition-opacity hover:opacity-90"
+              >
+                <Icon name="open_in_new" size={16} />
+                <span>Download Desktop Update (v{updateInfo.latestVersion})</span>
+              </a>
+            )
+          )
+        )}
+
+        {updateInfo?.hasUpdate && !isDesktop && updateInfo.apkUrl && (
           <div className="space-y-2">
             <Button
               variant="primary"
@@ -1602,7 +1823,7 @@ export function SettingsView({
         <div className="flex items-center gap-2">
           <AlokasiLogo size={20} />
           <span className="text-xs font-semibold text-foreground">
-            Alokasi v{installedVersion}
+            Alokasi v{installedVersion} · by KuahCurry
           </span>
         </div>
         <p className="text-[11px] text-muted">

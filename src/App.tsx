@@ -28,6 +28,16 @@ import {
   subscribeSyncStatus,
   type SyncStatusState,
 } from "@/lib/autoSync";
+import {
+  desktopWindowClose,
+  desktopWindowMinimize,
+  desktopWindowStartDragging,
+  desktopWindowToggleMaximize,
+  isTauriDesktop,
+  setDesktopAlwaysOnTop,
+  setDesktopCustomTitlebar,
+  setDesktopMinimizeToTray,
+} from "@/lib/desktop";
 import { getCycleWindow } from "@/lib/cycle";
 import { fetchLiveFxRates, isFxStale } from "@/lib/fx";
 import { setFeedbackPrefs, triggerHaptic } from "@/lib/haptics";
@@ -146,6 +156,9 @@ export default function App() {
   const lastSharedReceiptAtRef = useRef<number | null>(null);
   const fxAutoRefreshTriedRef = useRef(false);
   const whatsNewCheckedRef = useRef(false);
+  const desktopSidebarInitRef = useRef(false);
+  const prevGistTokenRef = useRef<string | undefined>(undefined);
+  const inTauri = isTauriDesktop();
 
   activeTabRef.current = activeTab;
   quickAddOpenRef.current = quickAddOpen;
@@ -182,15 +195,55 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!ready || !settings) return;
+    if (!desktopSidebarInitRef.current) {
+      desktopSidebarInitRef.current = true;
+      if (settings.desktopStartSidebarCollapsed) {
+        setSidebarCollapsed(true);
+      }
+    }
+    if (inTauri) {
+      void setDesktopCustomTitlebar(settings.desktopCustomTitlebar ?? true);
+      void setDesktopMinimizeToTray(settings.desktopMinimizeToTray ?? true);
+      void setDesktopAlwaysOnTop(settings.desktopAlwaysOnTop ?? false);
+    }
+  }, [
+    ready,
+    inTauri,
+    settings,
+    settings?.desktopCustomTitlebar,
+    settings?.desktopMinimizeToTray,
+    settings?.desktopAlwaysOnTop,
+    settings?.desktopStartSidebarCollapsed,
+  ]);
+
+  useEffect(() => {
     if (!ready) return;
     void runGistAutoSyncNow(false, "two_way");
 
     const onWindowFocus = () => {
       void pullLatestFromGistIfNewer(false);
     };
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void pullLatestFromGistIfNewer(false);
+      }
+    }, 30_000);
     window.addEventListener("focus", onWindowFocus);
-    return () => window.removeEventListener("focus", onWindowFocus);
+    return () => {
+      window.removeEventListener("focus", onWindowFocus);
+      window.clearInterval(interval);
+    };
   }, [ready]);
+
+  useEffect(() => {
+    const token = settings?.githubGistToken;
+    const prev = prevGistTokenRef.current;
+    prevGistTokenRef.current = token;
+    if (ready && token && !prev) {
+      void pullLatestFromGistIfNewer(false);
+    }
+  }, [ready, settings?.githubGistToken]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -841,8 +894,25 @@ export default function App() {
 
       {/* Main Content Workspace Column */}
       <div className="flex h-full flex-1 min-w-0 flex-col overflow-hidden">
-        {/* Notion-Style Sticky Top Breadcrumb Bar (Desktop) */}
-        <header className="hidden lg:flex lg:h-12 lg:shrink-0 lg:items-center lg:justify-between lg:border-b lg:border-border/70 lg:bg-canvas/90 lg:px-6 lg:backdrop-blur-md">
+        {/* Notion-Style Sticky Top Breadcrumb Bar / Custom Windows Title Bar (Desktop) */}
+        <header
+          onMouseDown={(e) => {
+            if (!inTauri || !(settings.desktopCustomTitlebar ?? true)) return;
+            if (e.button === 0 && !(e.target as HTMLElement).closest("button, a, input")) {
+              void desktopWindowStartDragging();
+            }
+          }}
+          onDoubleClick={(e) => {
+            if (!inTauri || !(settings.desktopCustomTitlebar ?? true)) return;
+            if (!(e.target as HTMLElement).closest("button, a, input")) {
+              void desktopWindowToggleMaximize();
+            }
+          }}
+          className={cn(
+            "hidden lg:flex lg:h-12 lg:shrink-0 lg:items-center lg:justify-between lg:border-b lg:border-border/70 lg:bg-canvas/90 lg:backdrop-blur-md lg:select-none",
+            inTauri && (settings.desktopCustomTitlebar ?? true) ? "lg:pl-6 lg:pr-0" : "lg:px-6"
+          )}
+        >
           <div className="flex min-w-0 items-center gap-2 text-xs">
             {sidebarCollapsed && (
               <button
@@ -931,6 +1001,42 @@ export default function App() {
               <Icon name="add" size={16} />
               <span>{settings.language === "id" ? "Catat Baru" : "New Entry"}</span>
             </button>
+
+            {inTauri && (settings.desktopCustomTitlebar ?? true) && (
+              <div className="ml-2 flex h-12 items-center border-l border-border/70">
+                <button
+                  type="button"
+                  title="Minimize"
+                  aria-label="Minimize window"
+                  onClick={() => void desktopWindowMinimize()}
+                  className="inline-flex h-12 w-11 items-center justify-center text-muted transition-colors hover:bg-surface-high hover:text-foreground cursor-pointer"
+                >
+                  <Icon name="remove" size={16} />
+                </button>
+                <button
+                  type="button"
+                  title="Maximize / Restore"
+                  aria-label="Toggle maximize window"
+                  onClick={() => void desktopWindowToggleMaximize()}
+                  className="inline-flex h-12 w-11 items-center justify-center text-muted transition-colors hover:bg-surface-high hover:text-foreground cursor-pointer"
+                >
+                  <Icon name="crop_square" size={14} />
+                </button>
+                <button
+                  type="button"
+                  title={
+                    settings.desktopMinimizeToTray ?? true
+                      ? "Hide to system tray"
+                      : "Close"
+                  }
+                  aria-label="Close window"
+                  onClick={() => void desktopWindowClose()}
+                  className="inline-flex h-12 w-11 items-center justify-center text-muted transition-colors hover:bg-danger hover:text-white cursor-pointer"
+                >
+                  <Icon name="close" size={16} />
+                </button>
+              </div>
+            )}
           </div>
         </header>
 

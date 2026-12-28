@@ -39,6 +39,10 @@ export interface AppSettings {
   swipeActionsEnabled?: boolean;
   lowBalanceThreshold?: number;
   lowBalanceIncludeEwallet?: boolean;
+  desktopCustomTitlebar?: boolean;
+  desktopMinimizeToTray?: boolean;
+  desktopAlwaysOnTop?: boolean;
+  desktopStartSidebarCollapsed?: boolean;
   supabaseUrl?: string;
   supabaseAnonKey?: string;
   supabaseEmail?: string;

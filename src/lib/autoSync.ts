@@ -87,7 +87,7 @@ export async function pullLatestFromGistIfNewer(
       return "up_to_date";
     }
 
-    // Preserve local device-only credentials & preferences
+    // Preserve local device-only credentials & desktop preferences
     const preserved = {
       githubGistToken: settings.githubGistToken,
       githubGistId: gistId,
@@ -98,6 +98,10 @@ export async function pullLatestFromGistIfNewer(
       supabaseAnonKey: settings.supabaseAnonKey,
       supabaseAccessToken: settings.supabaseAccessToken,
       supabaseRefreshToken: settings.supabaseRefreshToken,
+      desktopCustomTitlebar: settings.desktopCustomTitlebar,
+      desktopMinimizeToTray: settings.desktopMinimizeToTray,
+      desktopAlwaysOnTop: settings.desktopAlwaysOnTop,
+      desktopStartSidebarCollapsed: settings.desktopStartSidebarCollapsed,
     };
 
     await importFullBackupJSON(remote.payloadJson);

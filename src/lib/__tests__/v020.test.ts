@@ -35,6 +35,6 @@ describe("v0.2.0 desktop & 2-way sync", () => {
     );
     expect(res.updatedAt).toBe(iso);
     expect(res.updatedAtMs).toBe(Date.parse(iso));
-    expect(CHANGELOG[0].version).toBe("0.2.0");
+    expect(CHANGELOG.some((c) => c.version === "0.2.0")).toBe(true);
   });
 });

@@ -196,6 +196,7 @@ export interface ApkUpdateInfo {
   currentVersion: string;
   latestVersion: string;
   apkUrl: string | null;
+  windowsExeUrl: string | null;
   releaseUrl: string;
   publishedAt: string;
   notes: string;
@@ -255,6 +256,7 @@ export async function checkForApkUpdate(
       currentVersion,
       latestVersion: currentVersion,
       apkUrl: null,
+      windowsExeUrl: null,
       releaseUrl: `https://github.com/${repo}/releases`,
       publishedAt: "",
       notes: "",
@@ -269,12 +271,15 @@ export async function checkForApkUpdate(
   const latestVersion = data.tag_name.replace(/^v/i, "");
   const apkAsset =
     data.assets?.find((a) => a.name.toLowerCase().endsWith(".apk")) ?? null;
+  const exeAsset =
+    data.assets?.find((a) => a.name.toLowerCase().endsWith(".exe")) ?? null;
 
   return {
     hasUpdate: compareSemver(currentVersion, latestVersion) < 0,
     currentVersion,
     latestVersion,
     apkUrl: apkAsset?.browser_download_url ?? null,
+    windowsExeUrl: exeAsset?.browser_download_url ?? null,
     releaseUrl: data.html_url,
     publishedAt: data.published_at,
     notes: data.body ?? "",

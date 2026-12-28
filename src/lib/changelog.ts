@@ -13,6 +13,36 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.1",
+    date: "Dec 2026",
+    en: {
+      features: [
+        "Desktop App Settings card with Custom Frameless Windows Title Bar, Minimize to System Quit Tray, Always on Top, Start with Sidebar Collapsed, and Quit button.",
+        "Custom Notion-style draggable Windows title bar with crisp minimize, maximize/restore, and close controls.",
+        "Native Windows system tray icon with right-click Open Alokasi and Quit Alokasi menu.",
+        "Updated Desktop publisher and author metadata to KuahCurry.",
+      ],
+      fixes: [
+        "Connecting an existing GitHub Gist now automatically pulls and imports your mobile data immediately instead of waiting for a manual Pull.",
+        "Added 30-second background 2-way sync polling while the app is open and visible, and preserved Desktop preferences when pulling mobile backups.",
+        "Hidden mobile-only settings (Receipt OCR, Tactile Haptics, Swipe Gestures, Google Drive share sheet, and Android APK installer) on Desktop.",
+      ],
+    },
+    id: {
+      features: [
+        "Kartu Pengaturan Aplikasi Desktop berisi Title Bar Windows Kustom, Minimalkan ke System Tray, Selalu di Atas (Always on Top), Mulai dengan Sidebar Terlipat, dan tombol Keluar.",
+        "Title bar Windows kustom bergaya Notion yang bisa diseret lengkap dengan tombol minimize, maximize/restore, dan tutup.",
+        "Ikon system tray Windows native dengan menu klik kanan Buka Alokasi dan Keluar Alokasi.",
+        "Memperbarui informasi pembuat dan penerbit versi Desktop menjadi KuahCurry.",
+      ],
+      fixes: [
+        "Menghubungkan GitHub Gist yang sudah ada sekarang langsung menarik dan mengimpor data HP otomatis tanpa perlu klik Pull manual.",
+        "Menambahkan pengecekan sync 2 arah otomatis tiap 30 detik selama aplikasi terbuka dan aktif, serta menjaga pengaturan Desktop agar tidak tertimpa data HP.",
+        "Menyembunyikan pengaturan khusus HP (OCR Struk, Getar Haptik, Gestur Geser, Backup Google Drive mobile, dan installer APK Android) di versi Desktop.",
+      ],
+    },
+  },
+  {
     version: "0.2.0",
     date: "Dec 2026",
     en: {
