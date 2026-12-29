@@ -178,6 +178,7 @@ export function SettingsView({
   const [walletIcon, setWalletIcon] = useState(WALLET_ICONS[0]);
   const [walletCategory, setWalletCategory] = useState<WalletCategory>("bank");
   const [walletAccountNumber, setWalletAccountNumber] = useState("");
+  const [walletIsSavings, setWalletIsSavings] = useState(false);
 
   const walletBalanceMap = new Map(
     (walletStats ?? []).map((ws) => [ws.wallet.id, ws.balance])
@@ -765,6 +766,7 @@ export function SettingsView({
     setWalletIcon(wallet.icon);
     setWalletCategory(inferWalletCategory(wallet));
     setWalletAccountNumber(wallet.accountNumber ?? "");
+    setWalletIsSavings(Boolean(wallet.isSavingsWallet));
   };
 
   const resetWalletDraft = () => {
@@ -774,6 +776,7 @@ export function SettingsView({
     setWalletIcon(WALLET_ICONS[0]);
     setWalletCategory("bank");
     setWalletAccountNumber("");
+    setWalletIsSavings(false);
   };
 
   const handleSaveWallet = async () => {
@@ -793,6 +796,7 @@ export function SettingsView({
         icon: walletIcon,
         category: walletCategory,
         accountNumber: cleanAcct,
+        isSavingsWallet: walletIsSavings || undefined,
         initialBalance: enteredAmount - txDelta,
         sortOrder: existing.sortOrder,
       });
@@ -806,6 +810,7 @@ export function SettingsView({
       icon: walletIcon,
       category: walletCategory,
       accountNumber: cleanAcct,
+      isSavingsWallet: walletIsSavings || undefined,
       initialBalance: enteredAmount,
       sortOrder: wallets.length,
     });
@@ -2083,6 +2088,12 @@ export function SettingsView({
                         >
                           {settings.language === "id" ? meta.idLabel : meta.enLabel}
                         </span>
+                        {w.isSavingsWallet && (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-primary/15 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-primary">
+                            <Icon name="savings" size={10} />
+                            <span>{t(settings.language, "wallets.savingsBadge")}</span>
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-muted tabular-nums">
                         {formatIDR(currentBal)}
@@ -2220,6 +2231,23 @@ export function SettingsView({
                   <Icon name={ic} size={18} />
                 </button>
               ))}
+            </div>
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/8 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-foreground">
+                  {t(settings.language, "wallets.savingsWalletToggle")}
+                </p>
+                <p className="text-[11px] text-muted">
+                  {t(settings.language, "wallets.savingsWalletDesc")}
+                </p>
+              </div>
+              <Switch.Root
+                checked={walletIsSavings}
+                onCheckedChange={setWalletIsSavings}
+                className="relative h-6 w-11 shrink-0 rounded-full border border-border bg-surface-highest data-[state=checked]:border-primary data-[state=checked]:bg-primary cursor-pointer"
+              >
+                <Switch.Thumb className="block size-4 translate-x-1 rounded-full bg-foreground transition-transform duration-150 data-[state=checked]:translate-x-5.5 data-[state=checked]:bg-on-primary" />
+              </Switch.Root>
             </div>
             <Button variant="primary" className="w-full" onClick={handleSaveWallet}>
               <span>{editingWalletId ? "Save Changes" : "Add Wallet"}</span>

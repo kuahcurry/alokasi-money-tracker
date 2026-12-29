@@ -63,6 +63,9 @@ const DICTIONARY = {
     "wallets.manageAccounts": "Manage Accounts & Numbers",
     "wallets.emptyCategory": "No accounts in this payment method yet. Add one in Settings.",
     "wallets.filterByAccount": "Filter",
+    "wallets.savingsWalletToggle": "Savings Account (Auto-log to Savings)",
+    "wallets.savingsWalletDesc": "Transfers into this wallet automatically credit your Savings bucket — no double logging",
+    "wallets.savingsBadge": "Savings",
 
     // Alerts
     "alerts.low": "Low",
@@ -293,8 +296,11 @@ const DICTIONARY = {
     // Quick Add
     "quickAdd.title": "Quick Log",
     "quickAdd.editTitle": "Edit Transaction",
-    "quickAdd.nlpPlaceholder": "Try: lunch 25rb food gopay #work",
+    "quickAdd.nlpPlaceholder": "e.g. 15 ribu Pentol Brimo Makan or 25k Kopi Sopay Wants",
     "quickAdd.parse": "Parse",
+    "quickAdd.nlpFill": "Fill",
+    "quickAdd.nlpQuickSave": "Save",
+    "quickAdd.directSavingsBanner": "Auto-credits your Savings bucket — 1 entry updates both bank & savings!",
     "quickAdd.bucket": "Bucket",
     "quickAdd.splitAcross": "Split Across Buckets",
     "quickAdd.split": "Split",
@@ -437,6 +443,9 @@ const DICTIONARY = {
     "wallets.manageAccounts": "Atur Akun & Nomor Rekening",
     "wallets.emptyCategory": "Belum ada akun di sini. Kamu bisa tambahin di Pengaturan.",
     "wallets.filterByAccount": "Filter",
+    "wallets.savingsWalletToggle": "Rekening Tabungan (Otomatis ke Pos Tabungan)",
+    "wallets.savingsWalletDesc": "Transfer masuk ke akun ini otomatis masuk ke pos Tabungan — nggak perlu catat 2x",
+    "wallets.savingsBadge": "Tabungan",
 
     // Alerts
     "alerts.low": "Tipis",
@@ -667,8 +676,11 @@ const DICTIONARY = {
     // Quick Add
     "quickAdd.title": "Catat Cepat",
     "quickAdd.editTitle": "Ubah Transaksi",
-    "quickAdd.nlpPlaceholder": "Coba: makan 25rb food gopay #kerja",
+    "quickAdd.nlpPlaceholder": "misal: 15 ribu Pentol Brimo Makan atau 25k Kopi Sopay Jajan",
     "quickAdd.parse": "Proses",
+    "quickAdd.nlpFill": "Isi",
+    "quickAdd.nlpQuickSave": "Simpan",
+    "quickAdd.directSavingsBanner": "Otomatis masuk ke pos Tabungan — cukup 1x catat buat update bank & tabungan!",
     "quickAdd.bucket": "Pos",
     "quickAdd.splitAcross": "Bagi ke Beberapa Pos",
     "quickAdd.split": "Bagi",

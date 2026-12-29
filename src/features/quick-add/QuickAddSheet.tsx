@@ -501,23 +501,102 @@ function QuickAddSheetInner({
     setNote(tpl.name);
   };
 
+  const liveNlpPreview = useMemo(() => {
+    const trimmed = nlpInput.trim();
+    if (trimmed.length < 3) return null;
+    return parseNaturalExpense(trimmed, activeBuckets, subBuckets, wallets);
+  }, [nlpInput, activeBuckets, subBuckets, wallets]);
+
+  const toWalletObj = useMemo(
+    () => wallets.find((w) => w.id === toWalletId),
+    [wallets, toWalletId]
+  );
+  const fromWalletObj = useMemo(
+    () => wallets.find((w) => w.id === walletId),
+    [wallets, walletId]
+  );
+  const defaultSavingsBucket = useMemo(
+    () => activeBuckets.find((b) => b.isSavingsBucket) ?? null,
+    [activeBuckets]
+  );
+  const isDirectSavingsTransfer = Boolean(
+    tab === "transfer" &&
+      transferKind === "wallet" &&
+      toWalletObj?.isSavingsWallet &&
+      !fromWalletObj?.isSavingsWallet
+  );
+
   const applyNaturalText = (rawText: string) => {
     if (!rawText.trim()) return;
     const parsed = parseNaturalExpense(rawText, activeBuckets, subBuckets, wallets);
     setFxCurrency("IDR");
-    setTab(parsed.type === "extra_income" ? "income" : "expense");
-    if (parsed.type === "extra_income" && parsed.bucketId) {
-      setAutoSplitIncome(false);
+    if (parsed.type === "wallet_transfer" && parsed.walletId && parsed.toWalletId) {
+      setTab("transfer");
+      setTransferKind("wallet");
+      setWalletId(parsed.walletId);
+      setToWalletId(parsed.toWalletId);
+    } else {
+      setTab(parsed.type === "extra_income" ? "income" : "expense");
+      if (parsed.type === "extra_income" && parsed.bucketId) {
+        setAutoSplitIncome(false);
+      }
+      if (parsed.bucketId) setBucketId(parsed.bucketId);
+      if (parsed.subBucketId) setSubBucketId(parsed.subBucketId);
+      if (parsed.walletId) setWalletId(parsed.walletId);
     }
     if (parsed.amount > 0) setExpr(String(parsed.amount));
-    if (parsed.bucketId) setBucketId(parsed.bucketId);
-    if (parsed.subBucketId) setSubBucketId(parsed.subBucketId);
-    if (parsed.walletId) setWalletId(parsed.walletId);
     if (parsed.note) setNote(parsed.note);
     if (parsed.tags.length > 0) {
       setTags((prev) => Array.from(new Set([...prev, ...parsed.tags])));
     }
     setOcrStatus("Parsed smart input");
+  };
+
+  const handleQuickSaveNlp = async () => {
+    if (!liveNlpPreview || liveNlpPreview.amount <= 0 || saving) return;
+    setSaving(true);
+    try {
+      const targetWalletId =
+        liveNlpPreview.walletId ?? walletId ?? wallets[0]?.id ?? "";
+      const targetBucketId =
+        liveNlpPreview.bucketId ?? bucketId ?? activeBuckets[0]?.id ?? "";
+
+      await saveTransaction({
+        cycleKey,
+        date,
+        type: liveNlpPreview.type,
+        amount: liveNlpPreview.amount,
+        bucketId:
+          liveNlpPreview.type === "expense"
+            ? targetBucketId
+            : liveNlpPreview.type === "extra_income" && !autoSplitIncome
+              ? targetBucketId
+              : undefined,
+        subBucketId:
+          liveNlpPreview.type === "expense" ? liveNlpPreview.subBucketId : undefined,
+        autoSplitIncome:
+          liveNlpPreview.type === "extra_income" ? !liveNlpPreview.bucketId : undefined,
+        walletId: targetWalletId,
+        toWalletId:
+          liveNlpPreview.type === "wallet_transfer"
+            ? liveNlpPreview.toWalletId
+            : undefined,
+        note: liveNlpPreview.note,
+        tags: liveNlpPreview.tags,
+      });
+
+      void triggerHaptic("success");
+      scheduleGistAutoSync();
+      onOpenChange(false);
+      onSaved(
+        liveNlpPreview.type === "wallet_transfer"
+          ? `Transferred ${formatIDR(liveNlpPreview.amount, { compact: true })}`
+          : `Saved ${liveNlpPreview.note || formatIDR(liveNlpPreview.amount, { compact: true })}`
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
   };
 
   const handleVoiceCapture = async () => {
@@ -818,11 +897,12 @@ function QuickAddSheetInner({
 
       const selectedBucketObj = activeBuckets.find((b) => b.id === bucketId);
       const didContributeGoal =
-        type === "expense" &&
         !editingTx &&
-        !splitMode &&
-        Boolean(selectedBucketObj?.isSavingsBucket) &&
-        Boolean(linkedGoalId);
+        Boolean(linkedGoalId) &&
+        ((type === "expense" &&
+          !splitMode &&
+          Boolean(selectedBucketObj?.isSavingsBucket)) ||
+          (type === "wallet_transfer" && isDirectSavingsTransfer));
       if (didContributeGoal) {
         await contributeToGoal(linkedGoalId, savedAmount);
       }
@@ -833,11 +913,15 @@ function QuickAddSheetInner({
       onSaved(
         isPatunganExpense
           ? `Logged your ${formatIDR(savedAmount, { compact: true })} share + IOU`
-          : didContributeGoal
-            ? `Saved ${formatIDR(savedAmount, { compact: true })} & credited goal`
-            : editingTx
-              ? "Transaction updated"
-              : "Transaction saved"
+          : type === "wallet_transfer" && isDirectSavingsTransfer
+            ? didContributeGoal
+              ? `Saved ${formatIDR(savedAmount, { compact: true })} to bank, Savings & goal!`
+              : `Transferred & logged ${formatIDR(savedAmount, { compact: true })} to Savings!`
+            : didContributeGoal
+              ? `Saved ${formatIDR(savedAmount, { compact: true })} & credited goal`
+              : editingTx
+                ? "Transaction updated"
+                : "Transaction saved"
       );
     } finally {
       setSaving(false);
@@ -898,7 +982,7 @@ function QuickAddSheetInner({
           />
 
           {/* Smart NLP + Voice + Receipt OCR Bar */}
-          {tab !== "transfer" && (
+          {!editingTx && (
             <div className="space-y-2">
               <div className="flex items-center gap-1.5">
                 <div className="flex min-w-0 flex-1 items-center gap-1.5 rounded-2xl border border-border bg-surface-high px-3 py-2 focus-within:border-primary">
@@ -922,7 +1006,7 @@ function QuickAddSheetInner({
                       onClick={() => applyNaturalText(nlpInput)}
                       className="rounded-lg bg-primary/15 px-2 py-0.5 text-[11px] font-semibold text-primary cursor-pointer"
                     >
-                      {t(lang, "quickAdd.parse")}
+                      {t(lang, "quickAdd.nlpFill")}
                     </button>
                   )}
                 </div>
@@ -965,6 +1049,56 @@ function QuickAddSheetInner({
                   <Icon name="photo_camera" size={18} />
                 </button>
               </div>
+
+              {/* Live Natural Sentence Preview + 1-Tap Quick Save */}
+              {liveNlpPreview && liveNlpPreview.amount > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-primary/30 bg-primary/8 px-3 py-2 text-[11px]">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="rounded-full bg-primary/15 px-2 py-0.5 font-bold text-primary tabular-nums">
+                      {formatIDR(liveNlpPreview.amount, { compact: true })}
+                    </span>
+                    {liveNlpPreview.note && (
+                      <span className="rounded-full bg-surface px-2 py-0.5 font-medium text-foreground">
+                        {liveNlpPreview.note}
+                      </span>
+                    )}
+                    {liveNlpPreview.walletId && (
+                      <span className="rounded-full bg-surface px-2 py-0.5 text-muted">
+                        {wallets.find((w) => w.id === liveNlpPreview.walletId)?.name}
+                        {liveNlpPreview.type === "wallet_transfer" && liveNlpPreview.toWalletId
+                          ? ` -> ${wallets.find((w) => w.id === liveNlpPreview.toWalletId)?.name}`
+                          : ""}
+                      </span>
+                    )}
+                    {liveNlpPreview.bucketId && liveNlpPreview.type !== "wallet_transfer" && (
+                      <span className="rounded-full bg-surface px-2 py-0.5 text-muted">
+                        {activeBuckets.find((b) => b.id === liveNlpPreview.bucketId)?.name}
+                        {liveNlpPreview.subBucketId
+                          ? ` / ${subBuckets.find((s) => s.id === liveNlpPreview.subBucketId)?.name}`
+                          : ""}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => applyNaturalText(nlpInput)}
+                      className="rounded-full border border-border bg-surface px-2.5 py-1 font-semibold text-foreground hover:bg-surface-high cursor-pointer"
+                    >
+                      {t(lang, "quickAdd.nlpFill")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void handleQuickSaveNlp()}
+                      className="inline-flex items-center gap-1 rounded-full bg-primary px-2.5 py-1 font-semibold text-on-primary hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Icon name="check" size={13} />
+                      <span>{t(lang, "quickAdd.nlpQuickSave")}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {(ocrStatus || receiptImage) && (
                 <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-surface-high px-3 py-2 text-xs">
@@ -1729,10 +1863,61 @@ function QuickAddSheetInner({
                     {wallets.map((w) => (
                       <option key={w.id} value={w.id}>
                         {w.name}
+                        {w.isSavingsWallet ? " (Savings)" : ""}
                       </option>
                     ))}
                   </select>
                 </div>
+
+                {isDirectSavingsTransfer && (
+                  <div className="col-span-2 space-y-2 rounded-2xl border border-primary/30 bg-primary/10 p-3 text-xs">
+                    <div className="flex items-start gap-2">
+                      <Icon name="savings" size={16} className="mt-0.5 shrink-0 text-primary" />
+                      <div className="min-w-0">
+                        <p className="font-semibold text-primary">
+                          {defaultSavingsBucket
+                            ? `${defaultSavingsBucket.name} · ${toWalletObj?.name}`
+                            : toWalletObj?.name}
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          {t(lang, "quickAdd.directSavingsBanner")}
+                        </p>
+                      </div>
+                    </div>
+
+                    {savingsGoals.length > 0 && !editingTx && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setLinkedGoalId("")}
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer",
+                            !linkedGoalId
+                              ? "border-primary bg-primary/15 text-primary"
+                              : "border-border bg-surface text-muted"
+                          )}
+                        >
+                          {t(lang, "quickAdd.noGoal")}
+                        </button>
+                        {savingsGoals.map((g) => (
+                          <button
+                            key={g.id}
+                            type="button"
+                            onClick={() => setLinkedGoalId(g.id)}
+                            className={cn(
+                              "rounded-full border px-2.5 py-0.5 text-[11px] font-medium cursor-pointer",
+                              linkedGoalId === g.id
+                                ? "border-primary bg-primary/15 text-primary"
+                                : "border-border bg-surface text-foreground"
+                            )}
+                          >
+                            {g.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             </div>

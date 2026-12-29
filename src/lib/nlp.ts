@@ -2,12 +2,13 @@ import type { Bucket, SubBucket, Wallet } from "@/db/types";
 import { parseIDRInput } from "./currency";
 
 export interface ParsedNaturalEntry {
-  type: "expense" | "extra_income";
+  type: "expense" | "extra_income" | "wallet_transfer";
   amount: number;
   note: string;
   bucketId?: string;
   subBucketId?: string;
   walletId?: string;
+  toWalletId?: string;
   tags: string[];
 }
 
@@ -24,17 +25,74 @@ const INCOME_KEYWORDS = [
   "uang saku",
 ];
 
+// Specific brand aliases first so "brimo" matches BRI and "sopay" matches ShopeePay
+// before falling back to generic "bank" / "ewallet".
 const WALLET_ALIASES: Array<{ keywords: string[]; matchNames: string[] }> = [
-  { keywords: ["cash", "tunai", "dompet"], matchNames: ["cash", "tunai"] },
+  { keywords: ["brimo", "bri"], matchNames: ["brimo", "bri"] },
+  { keywords: ["bca", "mybca", "xpresi", "blu"], matchNames: ["bca", "blu"] },
+  { keywords: ["mandiri", "livin"], matchNames: ["mandiri", "livin"] },
+  { keywords: ["bni", "wondr"], matchNames: ["bni", "wondr"] },
+  { keywords: ["bsi", "byond"], matchNames: ["bsi", "byond"] },
+  { keywords: ["seabank", "sea"], matchNames: ["seabank", "sea bank"] },
+  { keywords: ["jago"], matchNames: ["jago"] },
   {
-    keywords: ["bank", "debit", "bca", "mandiri", "bni", "bri", "jago", "seabank", "transfer"],
-    matchNames: ["bank", "debit"],
+    keywords: ["sopay", "spay", "shopeepay", "shopee"],
+    matchNames: ["shopeepay", "shopee", "spay"],
+  },
+  { keywords: ["gopay", "gojek"], matchNames: ["gopay"] },
+  { keywords: ["dana"], matchNames: ["dana"] },
+  { keywords: ["ovo"], matchNames: ["ovo"] },
+  { keywords: ["linkaja"], matchNames: ["linkaja", "link aja"] },
+  {
+    keywords: ["spaylater", "paylater", "kredivo"],
+    matchNames: ["spaylater", "paylater", "kredivo"],
+  },
+  { keywords: ["cash", "tunai", "dompet", "uang"], matchNames: ["cash", "tunai"] },
+  {
+    keywords: ["bank", "debit", "transfer"],
+    matchNames: [
+      "bank",
+      "debit",
+      "bca",
+      "bri",
+      "bni",
+      "mandiri",
+      "seabank",
+      "jago",
+      "bsi",
+    ],
   },
   {
-    keywords: ["ewallet", "e-wallet", "gopay", "ovo", "dana", "shopeepay", "qris", "linkaja"],
-    matchNames: ["e-wallet", "ewallet", "gopay", "ovo", "dana"],
+    keywords: ["ewallet", "e-wallet", "qris"],
+    matchNames: ["e-wallet", "ewallet", "gopay", "ovo", "dana", "shopeepay"],
   },
 ];
+
+// Explicit selector words that should be stripped from `note` when other words remain
+const EXPLICIT_CATEGORY_SELECTORS = new Set([
+  "makan",
+  "makanan",
+  "food",
+  "foods",
+  "needs",
+  "kebutuhan",
+  "wants",
+  "keinginan",
+  "snack",
+  "snacks",
+  "jajan",
+  "jajanan",
+  "cemilan",
+  "camilan",
+  "transport",
+  "transportasi",
+  "entertainment",
+  "hiburan",
+  "saving",
+  "savings",
+  "tabungan",
+  "nabung",
+]);
 
 const CATEGORY_HINTS: Array<{
   keywords: string[];
@@ -44,6 +102,7 @@ const CATEGORY_HINTS: Array<{
   {
     keywords: [
       "makan",
+      "makanan",
       "lunch",
       "dinner",
       "breakfast",
@@ -55,11 +114,14 @@ const CATEGORY_HINTS: Array<{
       "ayam",
       "sate",
       "food",
+      "foods",
       "grocery",
       "groceries",
       "belanja",
       "indomaret",
       "alfamart",
+      "needs",
+      "kebutuhan",
     ],
     subNames: ["food", "makan"],
     bucketNames: ["needs", "kebutuhan"],
@@ -81,6 +143,7 @@ const CATEGORY_HINTS: Array<{
       "bus",
       "commute",
       "transport",
+      "transportasi",
     ],
     subNames: ["transport", "transportasi"],
     bucketNames: ["needs", "kebutuhan"],
@@ -94,13 +157,29 @@ const CATEGORY_HINTS: Array<{
       "matcha",
       "boba",
       "jajan",
+      "jajanan",
       "snack",
+      "snacks",
+      "pentol",
+      "cilok",
+      "gorengan",
+      "cemilan",
+      "camilan",
+      "minum",
+      "minuman",
+      "es",
+      "teh",
+      "roti",
       "starbucks",
       "kenangan",
       "fore",
       "tuku",
+      "wants",
+      "keinginan",
+      "nongkrong",
+      "hangout",
     ],
-    subNames: ["coffee", "dining", "lifestyle"],
+    subNames: ["coffee", "snack", "snacks", "dining", "lifestyle", "jajan"],
     bucketNames: ["wants", "keinginan"],
   },
   {
@@ -114,19 +193,45 @@ const CATEGORY_HINTS: Array<{
       "netflix",
       "youtube",
       "entertainment",
+      "hiburan",
     ],
     subNames: ["entertainment", "hiburan"],
     bucketNames: ["wants", "keinginan"],
   },
   {
-    keywords: ["nabung", "saving", "savings", "tabungan", "darurat", "emergency", "invest"],
+    keywords: [
+      "nabung",
+      "saving",
+      "savings",
+      "tabungan",
+      "darurat",
+      "emergency",
+      "invest",
+    ],
     subNames: ["emergency", "saving"],
     bucketNames: ["savings", "saving", "tabungan"],
   },
 ];
 
 const AMOUNT_REGEX =
-  /(?:rp\s*)?\d+(?:[.,]\d{1,3})*(?:\s*(?:jt|rb|k))?\b/gi;
+  /(?:rp\s*)?\d+(?:[.,]\d{1,3})*(?:\s*(?:juta|ribu|rebu|jt|rb|k))?\b/gi;
+
+function findWalletForToken(tok: string, wallets: Wallet[]): Wallet | undefined {
+  if (tok.length < 3) return undefined;
+  const exact = wallets.find((w) => w.name.toLowerCase() === tok);
+  if (exact) return exact;
+
+  for (const alias of WALLET_ALIASES) {
+    if (alias.keywords.includes(tok)) {
+      const matched = wallets.find((w) =>
+        alias.matchNames.some((mn) => w.name.toLowerCase().includes(mn))
+      );
+      if (matched) return matched;
+    }
+  }
+
+  return wallets.find((w) => w.name.toLowerCase().includes(tok));
+}
 
 export function parseNaturalExpense(
   raw: string,
@@ -146,12 +251,12 @@ export function parseNaturalExpense(
     new RegExp(`\\b${kw}\\b`, "i").test(lowerAll)
   );
 
-  // Extract amount
+  // Extract amount (supports "15 ribu", "15k", "15rb", "1.5 juta", "Rp 25.000")
   let amount = 0;
   const amountMatches = [...working.matchAll(AMOUNT_REGEX)];
   for (const match of amountMatches) {
     const token = match[0];
-    const hasMultiplier = /(?:jt|rb|k)$/i.test(token.trim());
+    const hasMultiplier = /(?:juta|ribu|rebu|jt|rb|k)$/i.test(token.trim());
     const hasRp = /^rp/i.test(token.trim());
     const val = parseIDRInput(token);
     if (val > 0 && (hasMultiplier || hasRp || val >= 500)) {
@@ -161,47 +266,51 @@ export function parseNaturalExpense(
     }
   }
 
-  const tokens = working
-    .toLowerCase()
+  const rawWords = working
+    .trim()
     .split(/[\s,]+/)
-    .map((t) => t.trim())
+    .map((w) => w.trim())
     .filter(Boolean);
+  const tokens = rawWords.map((w) => w.toLowerCase());
 
-  // Match wallet
-  let walletId: string | undefined;
-  const consumedIndices = new Set<number>();
+  const consumedWalletIndices = new Set<number>();
+  const matchedWallets: Array<{ wallet: Wallet; index: number }> = [];
 
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
-    const directWallet = wallets.find(
-      (w) => w.name.toLowerCase() === tok || w.name.toLowerCase().includes(tok)
-    );
-    if (directWallet && tok.length >= 3) {
-      walletId = directWallet.id;
-      consumedIndices.add(i);
-      break;
-    }
-    for (const alias of WALLET_ALIASES) {
-      if (alias.keywords.includes(tok)) {
-        const matched = wallets.find((w) =>
-          alias.matchNames.some((mn) => w.name.toLowerCase().includes(mn))
-        );
-        if (matched) {
-          walletId = matched.id;
-          consumedIndices.add(i);
-          break;
-        }
+    // Handle slash-separated alternative words gracefully (ignore punctuation)
+    const cleanTok = tok.replace(/[^a-z0-9-]/g, "");
+    const found = findWalletForToken(cleanTok, wallets);
+    if (found) {
+      if (!matchedWallets.some((m) => m.wallet.id === found.id)) {
+        matchedWallets.push({ wallet: found, index: i });
       }
+      consumedWalletIndices.add(i);
+      if (matchedWallets.length >= 2) break;
     }
-    if (walletId) break;
   }
 
-  // Match bucket & sub-bucket
+  const hasTransferConnector = tokens.some(
+    (tok) => tok === "ke" || tok === "to" || tok === "->"
+  );
+  const isTransfer =
+    !isIncome &&
+    hasTransferConnector &&
+    matchedWallets.length >= 2 &&
+    matchedWallets[0].wallet.id !== matchedWallets[1].wallet.id;
+
+  const walletId = matchedWallets[0]?.wallet.id;
+  const toWalletId = isTransfer ? matchedWallets[1]?.wallet.id : undefined;
+
+  // Match bucket & sub-bucket (track explicit selector word indices)
   let bucketId: string | undefined;
   let subBucketId: string | undefined;
+  const consumedCategoryIndices = new Set<number>();
 
+  // Pass 1: Direct exact match against user's bucket/sub-bucket names
   for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
+    if (consumedWalletIndices.has(i)) continue;
+    const tok = tokens[i].replace(/[^a-z0-9-]/g, "");
     if (tok.length < 3) continue;
 
     const directSub = subBuckets.find((s) =>
@@ -210,6 +319,7 @@ export function parseNaturalExpense(
     if (directSub) {
       subBucketId = directSub.id;
       bucketId = directSub.bucketId;
+      consumedCategoryIndices.add(i);
       break;
     }
 
@@ -218,12 +328,50 @@ export function parseNaturalExpense(
     );
     if (directBucket) {
       bucketId = directBucket.id;
+      consumedCategoryIndices.add(i);
       break;
     }
   }
 
+  // Pass 2: Check trailing/explicit category keywords first so
+  // "15 ribu Pentol Brimo Makan" picks Makan (Food/Needs) over Pentol (Snack/Wants).
   if (!bucketId) {
-    for (const tok of tokens) {
+    for (let i = tokens.length - 1; i >= 0; i--) {
+      if (consumedWalletIndices.has(i)) continue;
+      const tok = tokens[i].replace(/[^a-z0-9-]/g, "");
+      if (!EXPLICIT_CATEGORY_SELECTORS.has(tok)) continue;
+
+      for (const hint of CATEGORY_HINTS) {
+        if (!hint.keywords.includes(tok)) continue;
+
+        const sub = subBuckets.find((s) =>
+          hint.subNames.some((sn) => s.name.toLowerCase().includes(sn))
+        );
+        if (sub) {
+          subBucketId = sub.id;
+          bucketId = sub.bucketId;
+          consumedCategoryIndices.add(i);
+          break;
+        }
+
+        const bkt = buckets.find((b) =>
+          hint.bucketNames.some((bn) => b.name.toLowerCase().includes(bn))
+        );
+        if (bkt) {
+          bucketId = bkt.id;
+          consumedCategoryIndices.add(i);
+          break;
+        }
+      }
+      if (bucketId) break;
+    }
+  }
+
+  // Pass 3: Fall back to any matching food/coffee/transport keyword inside the note
+  if (!bucketId) {
+    for (let i = 0; i < tokens.length; i++) {
+      if (consumedWalletIndices.has(i)) continue;
+      const tok = tokens[i].replace(/[^a-z0-9-]/g, "");
       for (const hint of CATEGORY_HINTS) {
         if (!hint.keywords.includes(tok)) continue;
 
@@ -248,29 +396,41 @@ export function parseNaturalExpense(
     }
   }
 
-  // Clean note: remove consumed wallet keywords & filler prepositions
-  const filler = new Set(["via", "pakai", "pake", "ke", "dari", "at", "for", "di"]);
-  const rawWords = working.trim().split(/\s+/).filter(Boolean);
-  const noteWords = rawWords.filter((word, idx) => {
-    const lw = word.toLowerCase();
-    if (consumedIndices.has(idx)) return false;
-    if (filler.has(lw) && (idx === 0 || idx === rawWords.length - 1)) return false;
-    return true;
-  });
+  // Clean note: remove consumed wallet & filler tokens, plus explicit category
+  // selector words when at least one descriptive word remains.
+  const filler = new Set(["via", "pakai", "pake", "ke", "dari", "at", "for", "di", "to", "transfer"]);
+  const withoutWallets = rawWords.filter((_, idx) => !consumedWalletIndices.has(idx));
+  const withoutCategorySelectors = rawWords.filter(
+    (_, idx) =>
+      !consumedWalletIndices.has(idx) &&
+      !consumedCategoryIndices.has(idx) &&
+      !filler.has(tokens[idx])
+  );
 
-  const noteText = (noteWords.length > 0 ? noteWords : rawWords).join(" ").trim();
+  let noteWords: string[];
+  if (withoutCategorySelectors.length > 0) {
+    noteWords = withoutCategorySelectors;
+  } else {
+    noteWords = withoutWallets.filter(
+      (word, idx) =>
+        !(filler.has(word.toLowerCase()) && (idx === 0 || idx === withoutWallets.length - 1))
+    );
+  }
+
+  const noteText = noteWords.join(" ").trim();
   const formattedNote =
     noteText.length > 0
       ? noteText.charAt(0).toUpperCase() + noteText.slice(1)
       : "";
 
   return {
-    type: isIncome ? "extra_income" : "expense",
+    type: isTransfer ? "wallet_transfer" : isIncome ? "extra_income" : "expense",
     amount,
     note: formattedNote,
-    bucketId,
-    subBucketId,
+    bucketId: isTransfer ? undefined : bucketId,
+    subBucketId: isTransfer ? undefined : subBucketId,
     walletId,
+    toWalletId,
     tags,
   };
 }

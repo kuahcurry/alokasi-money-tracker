@@ -45,7 +45,13 @@ function parseSingleToken(token: string): number {
   let multiplier = 1;
   let numericPart = cleaned;
 
-  if (cleaned.endsWith("jt")) {
+  if (cleaned.endsWith("juta")) {
+    multiplier = 1_000_000;
+    numericPart = cleaned.slice(0, -4);
+  } else if (cleaned.endsWith("ribu") || cleaned.endsWith("rebu")) {
+    multiplier = 1_000;
+    numericPart = cleaned.slice(0, -4);
+  } else if (cleaned.endsWith("jt")) {
     multiplier = 1_000_000;
     numericPart = cleaned.slice(0, -2);
   } else if (cleaned.endsWith("rb")) {

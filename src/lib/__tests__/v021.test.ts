@@ -16,8 +16,8 @@ import { shouldPullRemoteGist } from "@/lib/gistSync";
 import { checkForApkUpdate } from "@/lib/updater";
 
 describe("v0.2.1 desktop settings & auto-sync", () => {
-  it("keeps v0.2.1 at the top of CHANGELOG", () => {
-    expect(CHANGELOG[0].version).toBe("0.2.1");
+  it("includes v0.2.1 in CHANGELOG", () => {
+    expect(CHANGELOG.some((c) => c.version === "0.2.1")).toBe(true);
   });
 
   it("safely no-ops Tauri desktop commands outside Tauri runtime", async () => {

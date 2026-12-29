@@ -295,6 +295,9 @@ export function computeCycleSummary(params: {
   let totalExtraIncome = 0;
   let receivedTowardTarget = 0;
 
+  const walletById = new Map(wallets.map((w) => [w.id, w]));
+  const defaultSavingsBucket = activeBuckets.find((b) => b.isSavingsBucket) ?? null;
+
   for (const tx of cycleTransactions) {
     const txAmount = Math.max(0, Math.round(tx.amount));
 
@@ -344,6 +347,17 @@ export function computeCycleSummary(params: {
       if (tx.toBucketId) {
         transfersByBucket[tx.toBucketId] =
           (transfersByBucket[tx.toBucketId] ?? 0) + txAmount;
+      }
+    } else if (tx.type === "wallet_transfer") {
+      const fromW = walletById.get(tx.walletId);
+      const toW = tx.toWalletId ? walletById.get(tx.toWalletId) : undefined;
+      if (toW?.isSavingsWallet && !fromW?.isSavingsWallet) {
+        const targetBucketId =
+          tx.bucketId || toW.linkedSavingsBucketId || defaultSavingsBucket?.id;
+        if (targetBucketId && spentByBucket[targetBucketId] !== undefined) {
+          spentByBucket[targetBucketId] += txAmount;
+          addDaySpend(targetBucketId, tx.date, txAmount);
+        }
       }
     }
   }

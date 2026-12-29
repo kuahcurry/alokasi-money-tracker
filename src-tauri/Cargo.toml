@@ -1,6 +1,6 @@
 [package]
 name = "alokasi-desktop"
-version = "0.2.1"
+version = "0.2.2"
 description = "Alokasi — Percentage-based allowance & money tracker"
 authors = ["KuahCurry"]
 edition = "2021"

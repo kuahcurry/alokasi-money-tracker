@@ -322,14 +322,27 @@ export function WalletGroupsGrid({
                             <Icon name={wallet.icon} size={17} />
                           </div>
                           <div className="min-w-0">
-                            <p
-                              className={cn(
-                                "truncate text-sm font-bold tracking-tight",
-                                cardTheme.textClass
+                            <div className="flex items-center gap-1.5">
+                              <p
+                                className={cn(
+                                  "truncate text-sm font-bold tracking-tight",
+                                  cardTheme.textClass
+                                )}
+                              >
+                                {wallet.name}
+                              </p>
+                              {wallet.isSavingsWallet && (
+                                <span
+                                  className={cn(
+                                    "inline-flex shrink-0 items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold uppercase",
+                                    cardTheme.chipBgClass
+                                  )}
+                                >
+                                  <Icon name="savings" size={10} />
+                                  <span>{t(language, "wallets.savingsBadge")}</span>
+                                </span>
                               )}
-                            >
-                              {wallet.name}
-                            </p>
+                            </div>
                             {cardTheme.subtitle && (
                               <p
                                 className={cn(

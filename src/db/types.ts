@@ -96,6 +96,8 @@ export interface Wallet {
   icon: string;
   category?: WalletCategory;
   accountNumber?: string;
+  isSavingsWallet?: boolean;
+  linkedSavingsBucketId?: string;
   initialBalance: number;
   sortOrder: number;
 }

@@ -13,6 +13,28 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.2.2",
+    date: "Dec 2026",
+    en: {
+      features: [
+        "Direct Savings Wallet: mark any bank or wallet as a Savings Account so transfers into it automatically credit your Savings bucket (and optionally a Savings Goal) in a single entry — no more logging twice.",
+        "Upgraded Natural-Language Quick Input: write sentences like '15 Ribu Pentol Brimo Makan' or '15k Pentol Sopay Wants' or '500rb brimo ke seabank' with ribu/juta/rb/k/jt shorthand, live parsed preview chips, and 1-tap Save.",
+      ],
+      fixes: [
+        "Added smarter Indonesian bank & e-wallet aliases (brimo, sopay/spay, livin, wondr, byond, blu, seabank, jago) and clean note extraction.",
+      ],
+    },
+    id: {
+      features: [
+        "Rekening Tabungan Langsung: tandai bank atau akun apa saja sebagai Rekening Tabungan supaya setiap transfer masuk otomatis menambah progres pos Tabungan (dan bisa sekalian ke Target Tabungan) cukup 1x catat.",
+        "Input Kalimat Pintar yang makin fleksibel: cukup ketik seperti '15 Ribu Pentol Brimo Makan', '15k Pentol Sopay Wants', atau '500rb brimo ke seabank' lengkap dengan pratinjau otomatis dan tombol Simpan 1-ketuk.",
+      ],
+      fixes: [
+        "Menambahkan alias bank & e-wallet Indonesia lebih lengkap (brimo, sopay/spay, livin, wondr, byond, blu, seabank, jago) dan pembersihan judul catatan otomatis.",
+      ],
+    },
+  },
+  {
     version: "0.2.1",
     date: "Dec 2026",
     en: {
