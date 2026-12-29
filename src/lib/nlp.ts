@@ -1,4 +1,4 @@
-import type { Bucket, SubBucket, Wallet } from "@/db/types";
+import type { Bucket, SubBucket, Wallet, WalletCategory } from "@/db/types";
 import { parseIDRInput } from "./currency";
 
 export interface ParsedNaturalEntry {
@@ -26,28 +26,97 @@ const INCOME_KEYWORDS = [
 ];
 
 // Specific brand aliases first so "brimo" matches BRI and "sopay" matches ShopeePay
-// before falling back to generic "bank" / "ewallet".
-const WALLET_ALIASES: Array<{ keywords: string[]; matchNames: string[] }> = [
-  { keywords: ["brimo", "bri"], matchNames: ["brimo", "bri"] },
-  { keywords: ["bca", "mybca", "xpresi", "blu"], matchNames: ["bca", "blu"] },
-  { keywords: ["mandiri", "livin"], matchNames: ["mandiri", "livin"] },
-  { keywords: ["bni", "wondr"], matchNames: ["bni", "wondr"] },
-  { keywords: ["bsi", "byond"], matchNames: ["bsi", "byond"] },
-  { keywords: ["seabank", "sea"], matchNames: ["seabank", "sea bank"] },
-  { keywords: ["jago"], matchNames: ["jago"] },
+// before falling back to generic "bank" / "ewallet" names or categories.
+const WALLET_ALIASES: Array<{
+  keywords: string[];
+  matchNames: string[];
+  fallbackCategory?: WalletCategory;
+  fallbackNames?: string[];
+}> = [
+  {
+    keywords: ["brimo", "bri"],
+    matchNames: ["brimo", "bri"],
+    fallbackCategory: "bank",
+    fallbackNames: ["bank", "debit"],
+  },
+  {
+    keywords: ["bca", "mybca", "xpresi", "blu"],
+    matchNames: ["bca", "blu"],
+    fallbackCategory: "bank",
+    fallbackNames: ["bank", "debit"],
+  },
+  {
+    keywords: ["mandiri", "livin"],
+    matchNames: ["mandiri", "livin"],
+    fallbackCategory: "bank",
+    fallbackNames: ["bank", "debit"],
+  },
+  {
+    keywords: ["bni", "wondr"],
+    matchNames: ["bni", "wondr"],
+    fallbackCategory: "bank",
+    fallbackNames: ["bank", "debit"],
+  },
+  {
+    keywords: ["bsi", "byond"],
+    matchNames: ["bsi", "byond"],
+    fallbackCategory: "bank",
+    fallbackNames: ["bank", "debit"],
+  },
+  {
+    keywords: ["seabank", "sea"],
+    matchNames: ["seabank", "sea bank"],
+    fallbackCategory: "bank",
+    fallbackNames: ["bank", "debit"],
+  },
+  {
+    keywords: ["jago"],
+    matchNames: ["jago"],
+    fallbackCategory: "bank",
+    fallbackNames: ["bank", "debit"],
+  },
   {
     keywords: ["sopay", "spay", "shopeepay", "shopee"],
     matchNames: ["shopeepay", "shopee", "spay"],
+    fallbackCategory: "ewallet",
+    fallbackNames: ["e-wallet", "ewallet"],
   },
-  { keywords: ["gopay", "gojek"], matchNames: ["gopay"] },
-  { keywords: ["dana"], matchNames: ["dana"] },
-  { keywords: ["ovo"], matchNames: ["ovo"] },
-  { keywords: ["linkaja"], matchNames: ["linkaja", "link aja"] },
+  {
+    keywords: ["gopay", "gojek"],
+    matchNames: ["gopay"],
+    fallbackCategory: "ewallet",
+    fallbackNames: ["e-wallet", "ewallet"],
+  },
+  {
+    keywords: ["dana"],
+    matchNames: ["dana"],
+    fallbackCategory: "ewallet",
+    fallbackNames: ["e-wallet", "ewallet"],
+  },
+  {
+    keywords: ["ovo"],
+    matchNames: ["ovo"],
+    fallbackCategory: "ewallet",
+    fallbackNames: ["e-wallet", "ewallet"],
+  },
+  {
+    keywords: ["linkaja"],
+    matchNames: ["linkaja", "link aja"],
+    fallbackCategory: "ewallet",
+    fallbackNames: ["e-wallet", "ewallet"],
+  },
   {
     keywords: ["spaylater", "paylater", "kredivo"],
     matchNames: ["spaylater", "paylater", "kredivo"],
+    fallbackCategory: "paylater",
+    fallbackNames: ["paylater"],
   },
-  { keywords: ["cash", "tunai", "dompet", "uang"], matchNames: ["cash", "tunai"] },
+  {
+    keywords: ["cash", "tunai", "dompet", "uang"],
+    matchNames: ["cash", "tunai"],
+    fallbackCategory: "cash",
+    fallbackNames: ["cash", "tunai"],
+  },
   {
     keywords: ["bank", "debit", "transfer"],
     matchNames: [
@@ -218,19 +287,36 @@ const AMOUNT_REGEX =
 
 function findWalletForToken(tok: string, wallets: Wallet[]): Wallet | undefined {
   if (tok.length < 3) return undefined;
+
+  // 1. Exact name match
   const exact = wallets.find((w) => w.name.toLowerCase() === tok);
   if (exact) return exact;
 
-  for (const alias of WALLET_ALIASES) {
-    if (alias.keywords.includes(tok)) {
-      const matched = wallets.find((w) =>
-        alias.matchNames.some((mn) => w.name.toLowerCase().includes(mn))
-      );
-      if (matched) return matched;
-    }
+  // 2. Specific brand alias matchNames
+  const alias = WALLET_ALIASES.find((a) => a.keywords.includes(tok));
+  if (alias) {
+    const matched = wallets.find((w) =>
+      alias.matchNames.some((mn) => w.name.toLowerCase().includes(mn))
+    );
+    if (matched) return matched;
   }
 
-  return wallets.find((w) => w.name.toLowerCase().includes(tok));
+  // 3. Direct substring match
+  const substr = wallets.find((w) => w.name.toLowerCase().includes(tok));
+  if (substr) return substr;
+
+  // 4. Generic alias fallback (name or category)
+  if (alias) {
+    return wallets.find(
+      (w) =>
+        (alias.fallbackNames?.some((fn) => w.name.toLowerCase().includes(fn)) ??
+          false) ||
+        (alias.fallbackCategory !== undefined &&
+          w.category === alias.fallbackCategory)
+    );
+  }
+
+  return undefined;
 }
 
 export function parseNaturalExpense(

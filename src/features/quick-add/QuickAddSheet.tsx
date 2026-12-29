@@ -597,7 +597,6 @@ function QuickAddSheetInner({
       setSaving(false);
     }
   };
-  };
 
   const handleVoiceCapture = async () => {
     if (!speechSupported || listening) return;

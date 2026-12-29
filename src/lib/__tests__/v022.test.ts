@@ -34,7 +34,7 @@ const BUCKETS: Bucket[] = [
     id: "b_savings",
     name: "Savings",
     icon: "savings",
-    color: "sky",
+    color: "blue",
     percentage: 20,
     rolloverRule: "carry_over",
     carryOverBalance: 0,
